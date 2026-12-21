@@ -22,6 +22,6 @@
     "filepond": "^2.3.1",
     "lodash": "^4.18.1",
     "pako": "^1.0.10",
-    "papaparse": "^5.2.0"
+    "papaparse": "^5.7.1"
   }
 }
