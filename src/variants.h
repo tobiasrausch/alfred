@@ -24,9 +24,23 @@ namespace bamstats
   };
 
 
+  inline bool
+  _checkVariantFile(htsFile* ifile, bcf_hdr_t* hdr, std::string const& filename, std::string const& sample) {
+    if (ifile->format.format != bcf) {
+      std::cerr << "Variant file is not in BCF format: " << filename << std::endl;
+      std::cerr << "Please convert it using 'bcftools view -O b' and index it." << std::endl;
+      return false;
+    }
+    if (bcf_hdr_id2int(hdr, BCF_DT_SAMPLE, sample.c_str()) < 0) {
+      std::cerr << "Sample " << sample << " is not present in " << filename << std::endl;
+      return false;
+    }
+    return true;
+  }
+
   template<typename TVariants>
   inline bool
-  _loadVariants(htsFile* ifile, hts_idx_t* bcfidx, bcf_hdr_t* hdr, std::string const& sample, std::string const& chrom, TVariants& pV) {
+  _loadVariants(htsFile* ifile, hts_idx_t* bcfidx, bcf_hdr_t* hdr, std::string const& sample, std::string const& chrom, bool const phasedOnly, TVariants& pV) {
     typedef typename TVariants::value_type TVariant;
     
     int32_t sampleIndex = -1;
@@ -49,7 +63,8 @@ namespace bamstats
 	// Only bi-allelic variants
 	if (rec->n_allele == 2) {
 	  bcf_unpack(rec, BCF_UN_ALL);
-	  bcf_get_genotypes(hdr, rec, &gt, &ngt);
+	  if (bcf_get_genotypes(hdr, rec, &gt, &ngt) != 2 * bcf_hdr_nsamples(hdr)) continue;
+	  if ((phasedOnly) && (!bcf_gt_is_phased(gt[sampleIndex*2 + 1]))) continue;
 	  if ((bcf_gt_allele(gt[sampleIndex*2]) != -1) && (bcf_gt_allele(gt[sampleIndex*2 + 1]) != -1) && (!bcf_gt_is_missing(gt[sampleIndex*2])) && (!bcf_gt_is_missing(gt[sampleIndex*2 + 1]))) {
 	    int gt_type = bcf_gt_allele(gt[sampleIndex*2]) + bcf_gt_allele(gt[sampleIndex*2 + 1]);
 	    if (gt_type == 1) {
@@ -72,13 +87,13 @@ namespace bamstats
   
   template<typename TVariants>
   inline bool
-  _loadVariants(std::string const& sample, std::string const& chrom, std::string const& bcffile, TVariants& pV) {
+  _loadVariants(std::string const& sample, std::string const& chrom, std::string const& bcffile, bool const phasedOnly, TVariants& pV) {
     // Load BCF file
     htsFile* ifile = bcf_open(bcffile.c_str(), "r");
     hts_idx_t* bcfidx = bcf_index_load(bcffile.c_str());
     bcf_hdr_t* hdr = bcf_hdr_read(ifile);
 
-    bool retVal = _loadVariants(ifile, bcfidx, hdr, sample, chrom, pV);
+    bool retVal = _loadVariants(ifile, bcfidx, hdr, sample, chrom, phasedOnly, pV);
     
     // Close BCF
     bcf_hdr_destroy(hdr);

@@ -73,6 +73,7 @@ namespace bamstats {
       while((l = kseq_read(kseq)) >= 0) {
 	//kseq->qual.s are the qualities
 	areads.push_back(AlignedRead(std::string(kseq->seq.s)));
+	for(uint32_t i = 0; i < areads.back().seq.size(); ++i) areads.back().seq[i] = std::toupper(areads.back().seq[i]);
 	areads.back().name = kseq->name.s;
 	std::cout << "Read name: " << kseq->name.s << ", Length: " << areads.back().seq.size() << std::endl;
       }
@@ -95,9 +96,9 @@ namespace bamstats {
 	if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) {
 	  // match or mismatch
 	  for(std::size_t k = 0; k<bam_cigar_oplen(cigar[i]);++k) {
+	    if ((leftPos == -1) && (rp >= start)) leftPos = sp;
 	    ++sp;
 	    ++rp;
-	    if ((leftPos == -1) && (rp >= start)) leftPos = sp;
 	    if ((rightPos == -1) && (rp >= end)) {
 	      rightPos = sp;
 	      return true;
@@ -216,9 +217,13 @@ namespace bamstats {
     if (tokIter!=tokens.end()) {
       std::string chrName = *tokIter++;
       refIndex = bam_name2id(hdr, chrName.c_str());
-      if (refIndex >= 0) {
-	pos = boost::lexical_cast<int32_t>(*tokIter++);
-	if ((pos >= 0) && (pos < (int32_t) hdr->target_len[refIndex])) posError = false;
+      if ((refIndex >= 0) && (tokIter != tokens.end())) {
+	try {
+	  pos = boost::lexical_cast<int32_t>(*tokIter++);
+	} catch (boost::bad_lexical_cast const&) {
+	  pos = -1;
+	}
+	if ((pos >= 0) && (pos < (int32_t) hdr->target_len[refIndex]) && (tokIter == tokens.end())) posError = false;
       }
     }
     if (posError) {
@@ -229,8 +234,17 @@ namespace bamstats {
     // Fetch reads
     const int32_t chimDist = c.chimDist;
     std::set<unsigned> read_set;
-    typedef boost::unordered_map<unsigned, bool> TMissingReads;
+    typedef boost::unordered_map<unsigned, bam1_t*> TMissingReads;
     TMissingReads missing_reads;
+    auto storeMissing = [&](unsigned const seed, bam1_t const* r) {
+      if (missing_reads.find(seed) != missing_reads.end()) return;
+      bam1_t* d = bam_dup1(r);
+      uint32_t* cig = bam_get_cigar(d);
+      for(uint32_t i = 0; i < d->core.n_cigar; ++i) {
+	if (bam_cigar_op(cig[i]) == BAM_CHARD_CLIP) cig[i] = bam_cigar_gen(bam_cigar_oplen(cig[i]), BAM_CSOFT_CLIP);
+      }
+      missing_reads.insert(std::make_pair(seed, d));
+    };
     {
       std::cout << "Primary alignments" << std::endl;
       hts_itr_t* iter = sam_itr_queryi(idx, refIndex, pos, pos+1);
@@ -244,7 +258,7 @@ namespace bamstats {
 	  if (c.secondary) {
 	    // No sequence information
 	    unsigned seed = hash_string(bam_get_qname(rec));
-	    if (read_set.find(seed) == read_set.end()) missing_reads[seed] = (rec->core.flag & BAM_FREVERSE);
+	    if (read_set.find(seed) == read_set.end()) storeMissing(seed, rec);
 	  }
 	} else {
 	  // Overlaps a minimal window?
@@ -267,7 +281,7 @@ namespace bamstats {
 		  } else _pushAligned(areads, rec, hdr, chimDist, sequence, true);
 		  read_set.insert(seed);
 		} else {
-		  missing_reads[seed] = (rec->core.flag & BAM_FREVERSE);
+		  storeMissing(seed, rec);
 		}
 	      }
 	    }
@@ -288,43 +302,35 @@ namespace bamstats {
       bam1_t* rec = bam_init1();
       while (_samItrNext(samfile, iter, rec) >= 0) {
 	if (rec->core.flag & (BAM_FQCFAIL | BAM_FDUP | BAM_FUNMAP)) continue;
-	if (rec->core.qual < c.minMapQual) continue;
+	if (rec->core.flag & (BAM_FSECONDARY | BAM_FSUPPLEMENTARY)) continue;
+	if (rec->core.l_qseq <= 1) continue;
 	unsigned seed = hash_string(bam_get_qname(rec));
-	if (missing_reads.find(seed) != missing_reads.end()) {
-	  if (read_set.find(seed) == read_set.end()) {
-	    // Any sequence information?
-	    if (rec->core.l_qseq > 1) {
-	      std::string sequence;
-	      sequence.resize(rec->core.l_qseq);
-	      uint8_t* seqptr = bam_get_seq(rec);
-	      for (int i = 0; i < rec->core.l_qseq; ++i) sequence[i] = "=ACMGRSVTWYHKDBN"[bam_seqi(seqptr, i)];
-	      std::cout << "Read name: " << bam_get_qname(rec) << ", Length: " << rec->core.l_qseq << std::endl;
-	      
-	      // Check alignment direction
-	      if ( ((rec->core.flag & BAM_FREVERSE) != 0) == (missing_reads[seed]) ) {
-		if (c.trimreads) {
-		  int32_t leftPos = -1;
-		  int32_t rightPos = -1;
-		  bool success = findReadTrim(rec, pos - c.window, pos+c.window, leftPos, rightPos);
-		  if (success) _pushAligned(areads, rec, hdr, chimDist, sequence.substr(leftPos, rightPos - leftPos), false);
-		} else _pushAligned(areads, rec, hdr, chimDist, sequence, true);
-	      } else {
-		if (c.trimreads) {
-		  // Nop
-		} else {
-		  reverseComplement(sequence);
-		  _pushAligned(areads, rec, hdr, chimDist, sequence, false);
-		}
-	      }
-	      read_set.insert(seed);
-	    }
-	  }
-	}
+	TMissingReads::iterator itM = missing_reads.find(seed);
+	if ((itM == missing_reads.end()) || (read_set.find(seed) != read_set.end())) continue;
+
+	// Sequence of the primary alignment in the orientation of the alignment at the locus
+	bam1_t* loc = itM->second;
+	std::string sequence;
+	sequence.resize(rec->core.l_qseq);
+	uint8_t* seqptr = bam_get_seq(rec);
+	for (int i = 0; i < rec->core.l_qseq; ++i) sequence[i] = "=ACMGRSVTWYHKDBN"[bam_seqi(seqptr, i)];
+	if (((rec->core.flag & BAM_FREVERSE) != 0) != ((loc->core.flag & BAM_FREVERSE) != 0)) reverseComplement(sequence);
+	read_set.insert(seed);
+	if ((int64_t) bam_cigar2qlen(loc->core.n_cigar, bam_get_cigar(loc)) != (int64_t) sequence.size()) continue;
+	if ((loc->core.pos + (int32_t) c.window > pos) || (loc->core.pos + alignmentLength(loc) < pos + (int32_t) c.window)) continue;
+	std::cout << "Read name: " << bam_get_qname(rec) << ", Length: " << rec->core.l_qseq << std::endl;
+	if (c.trimreads) {
+	  int32_t leftPos = -1;
+	  int32_t rightPos = -1;
+	  bool success = findReadTrim(loc, pos - c.window, pos+c.window, leftPos, rightPos);
+	  if (success) _pushAligned(areads, loc, hdr, chimDist, sequence.substr(leftPos, rightPos - leftPos), false);
+	} else _pushAligned(areads, loc, hdr, chimDist, sequence, true);
       }
       // Clean-up
       bam_destroy1(rec);
       hts_itr_destroy(iter);
     }
+    for(TMissingReads::iterator itM = missing_reads.begin(); itM != missing_reads.end(); ++itM) bam_destroy1(itM->second);
     std::cout << "Number of reads: " << areads.size() << std::endl;
     
     bam_hdr_destroy(hdr);
@@ -479,6 +485,11 @@ namespace bamstats {
     else if (c.consmode == "dp") msa(c, rs, consensus);
     else if (c.consmode == "anchored") msaAnchored(c, areads, consensus);
     else msaEdlib(c, rs, consensus);
+
+    if (((alleleMode) && (alleles.empty())) || ((!alleleMode) && (consensus.empty()))) {
+      std::cerr << "Consensus is empty, no reads passed the filters!" << std::endl;
+      return 1;
+    }
 
     // Output consensus
     boost::iostreams::filtering_ostream rcfile;

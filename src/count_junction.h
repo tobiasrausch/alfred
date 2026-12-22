@@ -96,8 +96,8 @@ namespace bamstats
       typedef boost::dynamic_bitset<> TBitSet;
       TBitSet featureBitMap(hdr->target_len[refIndex]);
       for(uint32_t i = 0; i < gRegions[refIndex].size(); ++i) {
-	featureBitMap[gRegions[refIndex][i].start] = 1;
-	featureBitMap[gRegions[refIndex][i].end] = 1;
+	if ((gRegions[refIndex][i].start >= 0) && (gRegions[refIndex][i].start < (int32_t) featureBitMap.size())) featureBitMap[gRegions[refIndex][i].start] = 1;
+	if ((gRegions[refIndex][i].end >= 0) && (gRegions[refIndex][i].end < (int32_t) featureBitMap.size())) featureBitMap[gRegions[refIndex][i].end] = 1;
       }
 
       // Count reads

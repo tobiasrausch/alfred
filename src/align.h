@@ -169,12 +169,13 @@ namespace bamstats
 	  else if ((a[i][j] == 'C') || (a[i][j] == 'c')) p[1][j] += 1;
 	  else if ((a[i][j] == 'G') || (a[i][j] == 'g')) p[2][j] += 1;
 	  else if ((a[i][j] == 'T') || (a[i][j] == 't')) p[3][j] += 1;
-	  else if ((a[i][j] == 'N') || (a[i][j] == 'n')) p[4][j] += 1;
 	  else if (a[i][j] == '-') p[5][j] += 1;
-	  else --sum;
+	  else p[4][j] += 1;
 	}
       }
-      for(TPIndex k = 0; k<6; ++k) p[k][j] /= sum;
+      if (sum > 0) {
+	for(TPIndex k = 0; k<6; ++k) p[k][j] /= sum;
+      }
     }
   }
 

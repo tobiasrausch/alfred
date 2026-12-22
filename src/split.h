@@ -91,6 +91,7 @@ namespace bamstats
     uint64_t assignedBasesH2 = 0;
     uint64_t unassignedBases = 0;
     uint64_t ambiguousBases = 0;
+    uint64_t phasedVariants = 0;
     faidx_t* fai = fai_load(c.genome.string().c_str());
     try {
     for (int refIndex = 0; refIndex<hdr->n_targets; ++refIndex) {
@@ -99,8 +100,8 @@ namespace bamstats
       // Load het. markers
       typedef std::vector<BiallelicVariant> TPhasedVariants;
       TPhasedVariants pv;
-      if (!_loadVariants(ibcffile, bcfidx, bcfhdr, c.sample, chrName, pv)) continue;
-      if (pv.empty()) continue;
+      _loadVariants(ibcffile, bcfidx, bcfhdr, c.sample, chrName, true, pv);
+      phasedVariants += pv.size();
       
       // Sort variants
       std::sort(pv.begin(), pv.end());
@@ -108,8 +109,9 @@ namespace bamstats
       // Load reference
       int32_t seqlen = -1;
       char* seq = NULL;
-      seq = faidx_fetch_seq(fai, chrName.c_str(), 0, hdr->target_len[refIndex], &seqlen);
-      if (seq != NULL) {
+      if (!pv.empty()) {
+	seq = faidx_fetch_seq(fai, chrName.c_str(), 0, hdr->target_len[refIndex], &seqlen);
+	if ((seq == NULL) || (seqlen != (int32_t) hdr->target_len[refIndex])) throw std::runtime_error("Chromosome " + chrName + " is missing in the reference or has a different length.");
 	for(int32_t i = 0; i < seqlen; ++i) seq[i] = std::toupper(seq[i]);
       }
     
@@ -118,7 +120,7 @@ namespace bamstats
       std::set<std::size_t> h2;
       hts_itr_t* iter = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
       bam1_t* rec = bam_init1();
-      while (_samItrNext(samfile, iter, rec) >= 0) {
+      while ((!pv.empty()) && (_samItrNext(samfile, iter, rec) >= 0)) {
 	if (rec->core.flag & (BAM_FSECONDARY | BAM_FQCFAIL | BAM_FDUP | BAM_FSUPPLEMENTARY | BAM_FUNMAP)) continue;
 	if ((rec->core.qual < c.minMapQual) || (rec->core.tid<0)) continue;
 	if ((rec->core.flag & BAM_FPAIRED) && (rec->core.flag & BAM_FMUNMAP)) continue;
@@ -226,12 +228,6 @@ namespace bamstats
       bam_destroy1(rec);
       hts_itr_destroy(iter);
 
-      // Random number generator
-      typedef boost::mt19937 RNGType;
-      RNGType rng;
-      boost::uniform_int<> one_or_two(1,2);
-      boost::variate_generator< RNGType, boost::uniform_int<> > dice(rng, one_or_two);
-    
       // Fetch all pairs
       hts_itr_t* itr = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
       bam1_t* r = bam_init1();
@@ -255,8 +251,8 @@ namespace bamstats
 	  ++unassignedReads;
 	  unassignedBases += slen;
 	  if (c.assign) {
-	    // Random assignment
-	    int32_t hrnd = dice();
+	    // Random assignment by read name, keeps all alignments of a fragment together
+	    int32_t hrnd = 1 + ((hash_string(bam_get_qname(r)) >> 7) % 2);
 	    if (hrnd == 1) {
 	      bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hrnd);
 	      if (sam_write1(h1bam, hdr, r) < 0) {
@@ -319,6 +315,7 @@ namespace bamstats
       throw;
     }
     fai_destroy(fai);
+    if (!phasedVariants) std::cerr << "Warning: No phased heterozygous variants found for sample " << c.sample << std::endl;
     
     // Close bam
     bam_hdr_destroy(hdr);
@@ -367,7 +364,7 @@ namespace bamstats
       ("hap1,p", boost::program_options::value<boost::filesystem::path>(&c.h1bam)->default_value("h1.bam"), "haplotype1 output file")
       ("hap2,q", boost::program_options::value<boost::filesystem::path>(&c.h2bam)->default_value("h2.bam"), "haplotype2 output file")
       ("sample,s", boost::program_options::value<std::string>(&c.sample)->default_value("NA12878"), "sample name (as in BCF)")
-      ("vcffile,v", boost::program_options::value<boost::filesystem::path>(&c.vcffile), "input phased VCF/BCF file")
+      ("vcffile,v", boost::program_options::value<boost::filesystem::path>(&c.vcffile), "input phased BCF file")
       ("assign,a", "assign unphased reads randomly")
       ("interleaved,i", "single haplotype-tagged BAM")
       ;
@@ -453,6 +450,7 @@ namespace bamstats
 	std::cerr << "Fail to open header for " << c.vcffile.string() << std::endl;
 	return 1;
       }
+      if (!_checkVariantFile(ifile, hdr, c.vcffile.string(), c.sample)) return 1;
       bcf_hdr_destroy(hdr);
       hts_idx_destroy(bcfidx);
       bcf_close(ifile);

@@ -1,6 +1,8 @@
 #ifndef TSV_H
 #define TSV_H
 
+#include <sstream>
+#include <cmath>
 #include <boost/iostreams/filtering_streambuf.hpp>
 #include <boost/iostreams/filtering_stream.hpp>
 #include <boost/iostreams/copy.hpp>
@@ -134,6 +136,15 @@ namespace bamstats
     return lastLevel;
   }
 
+  // Ratio as text, NA for a zero denominator
+  inline std::string
+  _ratio(double const num, double const den) {
+    if ((den == 0) || (!std::isfinite(num / den))) return "NA";
+    std::ostringstream s;
+    s << num / den;
+    return s.str();
+  }
+
   template<typename TRgMapIterator>
   inline uint64_t
   _totalReadCount(TRgMapIterator const& itRg) {
@@ -190,7 +201,7 @@ namespace bamstats
       // Read counts
       uint64_t totalReadCount = _totalReadCount(itRg);
       uint64_t mappedCount = itRg->second.rc.mapped1 + itRg->second.rc.mapped2;
-      rcfile << "ME\t" << c.sampleName << "\t" << itRg->first << "\t" << itRg->second.rc.qcfail << "\t" << (double) itRg->second.rc.qcfail / (double) totalReadCount << "\t" << itRg->second.rc.dup << "\t" << (double) itRg->second.rc.dup / (double) totalReadCount << "\t" << itRg->second.rc.unmap << "\t" << (double) itRg->second.rc.unmap / (double) totalReadCount << "\t" << mappedCount << "\t" << (double) mappedCount / (double) totalReadCount << "\t" << itRg->second.rc.mapped1 << "\t" << itRg->second.rc.mapped2 << "\t" << (double) itRg->second.rc.mapped2 / (double) itRg->second.rc.mapped1 << "\t" << itRg->second.rc.forward << "\t" << (double) itRg->second.rc.forward / (double) mappedCount << "\t" << itRg->second.rc.reverse << "\t" << (double) itRg->second.rc.reverse / (double) mappedCount << "\t" << itRg->second.rc.secondary << "\t" << (double) itRg->second.rc.secondary / (double) mappedCount << "\t" << itRg->second.rc.supplementary << "\t" << (double) itRg->second.rc.supplementary / (double) mappedCount << "\t" << itRg->second.rc.spliced << "\t" << (double) itRg->second.rc.spliced / (double) mappedCount << "\t";
+      rcfile << "ME\t" << c.sampleName << "\t" << itRg->first << "\t" << itRg->second.rc.qcfail << "\t" << _ratio(itRg->second.rc.qcfail, totalReadCount) << "\t" << itRg->second.rc.dup << "\t" << _ratio(itRg->second.rc.dup, totalReadCount) << "\t" << itRg->second.rc.unmap << "\t" << _ratio(itRg->second.rc.unmap, totalReadCount) << "\t" << mappedCount << "\t" << _ratio(mappedCount, totalReadCount) << "\t" << itRg->second.rc.mapped1 << "\t" << itRg->second.rc.mapped2 << "\t" << _ratio(itRg->second.rc.mapped2, itRg->second.rc.mapped1) << "\t" << itRg->second.rc.forward << "\t" << _ratio(itRg->second.rc.forward, mappedCount) << "\t" << itRg->second.rc.reverse << "\t" << _ratio(itRg->second.rc.reverse, mappedCount) << "\t" << itRg->second.rc.secondary << "\t" << _ratio(itRg->second.rc.secondary, mappedCount) << "\t" << itRg->second.rc.supplementary << "\t" << _ratio(itRg->second.rc.supplementary, mappedCount) << "\t" << itRg->second.rc.spliced << "\t" << _ratio(itRg->second.rc.spliced, mappedCount) << "\t";
 
       // Paired counts
       int64_t paired = itRg->second.pc.paired / 2;
@@ -211,18 +222,18 @@ namespace bamstats
       
       // Error rates
       uint64_t alignedbases = itRg->second.bc.matchCount + itRg->second.bc.mismatchCount + itRg->second.bc.delCount + itRg->second.bc.insCount;
-      double errRate = (double) (itRg->second.bc.mismatchCount + itRg->second.bc.delCount + itRg->second.bc.insCount) / (double) alignedbases;
-      rcfile << rf.referencebp << "\t" << rf.ncount << "\t" << alignedbases << "\t" << itRg->second.bc.matchCount << "\t" << (double) itRg->second.bc.matchCount / (double) alignedbases << "\t" << itRg->second.bc.mismatchCount << "\t" << (double) itRg->second.bc.mismatchCount / (double) alignedbases << "\t" << itRg->second.bc.delCount << "\t" << (double) itRg->second.bc.delCount / (double) alignedbases << "\t" << delFrac << "\t" << itRg->second.bc.insCount << "\t" << (double) itRg->second.bc.insCount / (double) alignedbases << "\t" << insFrac << "\t" << itRg->second.bc.softClipCount << "\t" << (double) itRg->second.bc.softClipCount / (double) mappedCount << "\t" << itRg->second.bc.hardClipCount << "\t" << (double) itRg->second.bc.hardClipCount / (double) mappedCount << "\t" << errRate  << "\t";
+      std::string errRate = _ratio(itRg->second.bc.mismatchCount + itRg->second.bc.delCount + itRg->second.bc.insCount, alignedbases);
+      rcfile << rf.referencebp << "\t" << rf.ncount << "\t" << alignedbases << "\t" << itRg->second.bc.matchCount << "\t" << _ratio(itRg->second.bc.matchCount, alignedbases) << "\t" << itRg->second.bc.mismatchCount << "\t" << _ratio(itRg->second.bc.mismatchCount, alignedbases) << "\t" << itRg->second.bc.delCount << "\t" << _ratio(itRg->second.bc.delCount, alignedbases) << "\t" << delFrac << "\t" << itRg->second.bc.insCount << "\t" << _ratio(itRg->second.bc.insCount, alignedbases) << "\t" << insFrac << "\t" << itRg->second.bc.softClipCount << "\t" << _ratio(itRg->second.bc.softClipCount, mappedCount) << "\t" << itRg->second.bc.hardClipCount << "\t" << _ratio(itRg->second.bc.hardClipCount, mappedCount) << "\t" << errRate  << "\t";
 
       // Median coverage, read length, etc.
       int32_t deflayout = _defLayout(itRg);
       int32_t medISize = _medISize(itRg, deflayout);
 
       // Standardized SD of genomic coverage
-      double ssdcov = 1000 * sdFromHistogram(itRg->second.bc.bpWithCoverage) / std::sqrt((double) mappedCount);
-      double fraccovbp = (double) itRg->second.bc.nd / (double) (rf.referencebp - rf.ncount);
-      double pbc1 = (double) itRg->second.bc.n1 / (double) itRg->second.bc.nd;
-      double pbc2 = (double) itRg->second.bc.n1 / (double) itRg->second.bc.n2;
+      std::string ssdcov = _ratio(1000 * sdFromHistogram(itRg->second.bc.bpWithCoverage), std::sqrt((double) mappedCount));
+      std::string fraccovbp = _ratio(itRg->second.bc.nd, rf.referencebp - rf.ncount);
+      std::string pbc1 = _ratio(itRg->second.bc.n1, itRg->second.bc.nd);
+      std::string pbc2 = _ratio(itRg->second.bc.n1, itRg->second.bc.n2);
 
       if (itRg->second.pc.paired) rcfile << medianFromHistogram(itRg->second.rc.lRc[0]) << ":" << medianFromHistogram(itRg->second.rc.lRc[1]);
       else rcfile << medianFromHistogram(itRg->second.rc.lRc[0]);
@@ -237,16 +248,17 @@ namespace bamstats
 	uint64_t nonN = rf.referencebp - rf.ncount;
 	typename BedCounts::TOnTargetMap::const_iterator itOT = be.onTarget.find(itRg->first);
 	uint64_t alignedBedBases = itOT->second[0];
-	double fractioninbed = (double) alignedBedBases / (double) alignedbases;
-	double enrichment = fractioninbed / ((double) rf.totalBedSize / (double) nonN);
+	std::string fractioninbed = _ratio(alignedBedBases, alignedbases);
+	std::string enrichment = "NA";
+	if ((alignedbases > 0) && (nonN > 0)) enrichment = _ratio((double) alignedBedBases / (double) alignedbases, (double) rf.totalBedSize / (double) nonN);
 	rcfile << "\t" << rf.totalBedSize << "\t" << alignedBedBases << "\t" << fractioninbed << "\t" << enrichment;
       }
       if (c.isMitagged) {
-	rcfile << "\t" << itRg->second.rc.mitagged << "\t" << (double) itRg->second.rc.mitagged / (double) totalReadCount << "\t" << itRg->second.rc.umi.count();
+	rcfile << "\t" << itRg->second.rc.mitagged << "\t" << _ratio(itRg->second.rc.mitagged, totalReadCount) << "\t" << (itRg->second.rc.umi.count() + itRg->second.rc.umiHash.size());
       }
       if (c.isHaplotagged) {
 	int32_t n50ps = n50PhasedBlockLength(itRg->second.rc.brange);
-	rcfile << "\t" << itRg->second.rc.haplotagged << "\t" << (double) itRg->second.rc.haplotagged / (double) totalReadCount << "\t" << phasedBlocks(itRg->second.rc.brange) << "\t" << n50ps;
+	rcfile << "\t" << itRg->second.rc.haplotagged << "\t" << _ratio(itRg->second.rc.haplotagged, totalReadCount) << "\t" << phasedBlocks(itRg->second.rc.brange) << "\t" << n50ps;
       }
       rcfile << std::endl;
     }
@@ -283,14 +295,14 @@ namespace bamstats
     for(typename TRGMap::const_iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) {
       uint32_t lastValidBQIdx = _lastNonZeroIdxACGTN(itRg->second.rc, 0);
       for(uint32_t i = 0; i <= lastValidBQIdx; ++i) {
-	uint64_t bcount = itRg->second.rc.aCount[0][i] + itRg->second.rc.cCount[0][i] + itRg->second.rc.gCount[0][i] + itRg->second.rc.tCount[0][i] + itRg->second.rc.nCount[0][i];
+	uint64_t bcount = itRg->second.rc.bqN[0][i];
 	if (bcount > 0) rcfile << "BQ\t" << c.sampleName << "\t" << i << "\t" << (double) (itRg->second.rc.bqCount[0][i]) / (double) (bcount) << "\t" << itRg->first << "\tRead1" << std::endl;
 	else rcfile << "BQ\t" << c.sampleName << "\t" << i << "\tNA\t" << itRg->first << "\tRead1" << std::endl;
       }
       if (itRg->second.pc.paired) {
 	lastValidBQIdx = _lastNonZeroIdxACGTN(itRg->second.rc, 1);
 	for(uint32_t i = 0; i <= lastValidBQIdx; ++i) {
-	  uint64_t bcount = itRg->second.rc.aCount[1][i] + itRg->second.rc.cCount[1][i] + itRg->second.rc.gCount[1][i] + itRg->second.rc.tCount[1][i] + itRg->second.rc.nCount[1][i];
+	  uint64_t bcount = itRg->second.rc.bqN[1][i];
 	  if (bcount > 0) rcfile << "BQ\t" << c.sampleName << "\t" << i << "\t" << (double) (itRg->second.rc.bqCount[1][i]) / (double) (bcount) << "\t" << itRg->first << "\tRead2" << std::endl;
 	  else rcfile << "BQ\t" << c.sampleName << "\t" << i << "\tNA\t" << itRg->first << "\tRead2" << std::endl;
 	}

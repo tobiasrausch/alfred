@@ -80,7 +80,7 @@ namespace bamstats {
       // Load het. markers
       typedef std::vector<BiallelicVariant> TPhasedVariants;
       TPhasedVariants pv;
-      if (!_loadVariants(ibcffile, bcfidx, bcfhdr, c.sample, chrName, pv)) continue;
+      if (!_loadVariants(ibcffile, bcfidx, bcfhdr, c.sample, chrName, c.isPhased, pv)) continue;
       if (pv.empty()) continue;
 
       // Sort variants
@@ -90,14 +90,14 @@ namespace bamstats {
       int32_t seqlen = -1;
       char* seq = NULL;
       seq = faidx_fetch_seq(fai, chrName.c_str(), 0, hdr->target_len[refIndex], &seqlen);
-      if (seq != NULL) {
-	for(int32_t i = 0; i < seqlen; ++i) seq[i] = std::toupper(seq[i]);
-      }
+      if ((seq == NULL) || (seqlen != (int32_t) hdr->target_len[refIndex])) throw std::runtime_error("Chromosome " + chrName + " is missing in the reference or has a different length.");
+      for(int32_t i = 0; i < seqlen; ++i) seq[i] = std::toupper(seq[i]);
       
       // Annotate REF and ALT support
       typedef std::vector<uint32_t> TAlleleSupport;
       TAlleleSupport ref(pv.size(), 0);
       TAlleleSupport alt(pv.size(), 0);
+      std::set<std::size_t> mateCounted;
       hts_itr_t* itr = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
       bam1_t* r = bam_init1();
       while (_samItrNext(samfile, itr, r) >= 0) {
@@ -125,6 +125,18 @@ namespace bamstats {
 	  // Parse CIGAR
 	  uint32_t* cigar = bam_get_cigar(r);
 	  for(;vIt != vItEnd; ++vIt) {
+	    // Count overlapping mates only once
+	    bool pairSameChr = ((r->core.flag & BAM_FPAIRED) && (r->core.tid == r->core.mtid));
+	    std::size_t fragKey = hash_string(bam_get_qname(r));
+	    boost::hash_combine(fragKey, (std::size_t) (vIt - pv.begin()));
+	    if (pairSameChr) {
+	      std::set<std::size_t>::iterator itMate = mateCounted.find(fragKey);
+	      if (itMate != mateCounted.end()) {
+		mateCounted.erase(itMate);
+		continue;
+	      }
+	    }
+	    uint32_t prevSupport = ref[vIt-pv.begin()] + alt[vIt-pv.begin()];
 	    int32_t gp = r->core.pos; // Genomic position
 	    int32_t sp = 0; // Sequence position
 	    bool varFound = false;
@@ -156,24 +168,24 @@ namespace bamstats {
 			      } else if ((sequence.substr(sp, vIt->alt.size()) != vIt->alt) && (sequence.substr(sp, vIt->ref.size()) == vIt->ref)) {
 				++ref[vIt-pv.begin()];
 			      }
-			    }
-			  } else if (vIt->ref.size() < vIt->alt.size()) {
-			    // Insertion
-			    int32_t diff = vIt->alt.size() - vIt->ref.size();
-			    std::string refProbe = vIt->ref + std::string(seq + gp + vIt->ref.size(), seq + gp + vIt->ref.size() + diff);
-			    if ((sequence.substr(sp, vIt->alt.size()) == vIt->alt) && (sequence.substr(sp, vIt->alt.size()) != refProbe)) {
-			      ++alt[vIt-pv.begin()];
-			    } else if ((sequence.substr(sp, vIt->alt.size()) != vIt->alt) && (sequence.substr(sp, vIt->alt.size()) == refProbe)) {
-			      ++ref[vIt-pv.begin()];
-			    }
-			  } else {
-			    // Deletion
-			    int32_t diff = vIt->ref.size() - vIt->alt.size();
-			    std::string altProbe = vIt->alt + std::string(seq + gp + vIt->ref.size(), seq + gp + vIt->ref.size() + diff);
-			    if ((sequence.substr(sp, vIt->ref.size()) == altProbe) && (sequence.substr(sp, vIt->ref.size()) != vIt->ref)) {
-			      ++alt[vIt-pv.begin()];
-			    } else if ((sequence.substr(sp, vIt->ref.size()) != altProbe) && (sequence.substr(sp, vIt->ref.size()) == vIt->ref)) {
-			      ++ref[vIt-pv.begin()];
+			    } else if (vIt->ref.size() < vIt->alt.size()) {
+			      // Insertion
+			      int32_t diff = vIt->alt.size() - vIt->ref.size();
+			      std::string refProbe = vIt->ref + std::string(seq + gp + vIt->ref.size(), seq + gp + vIt->ref.size() + diff);
+			      if ((sequence.substr(sp, vIt->alt.size()) == vIt->alt) && (sequence.substr(sp, vIt->alt.size()) != refProbe)) {
+				++alt[vIt-pv.begin()];
+			      } else if ((sequence.substr(sp, vIt->alt.size()) != vIt->alt) && (sequence.substr(sp, vIt->alt.size()) == refProbe)) {
+				++ref[vIt-pv.begin()];
+			      }
+			    } else {
+			      // Deletion
+			      int32_t diff = vIt->ref.size() - vIt->alt.size();
+			      std::string altProbe = vIt->alt + std::string(seq + gp + vIt->ref.size(), seq + gp + vIt->ref.size() + diff);
+			      if ((sequence.substr(sp, vIt->ref.size()) == altProbe) && (sequence.substr(sp, vIt->ref.size()) != vIt->ref)) {
+				++alt[vIt-pv.begin()];
+			      } else if ((sequence.substr(sp, vIt->ref.size()) != altProbe) && (sequence.substr(sp, vIt->ref.size()) == vIt->ref)) {
+				++ref[vIt-pv.begin()];
+			      }
 			    }
 			  }
 			}
@@ -189,12 +201,13 @@ namespace bamstats {
 		return 1;
 	      }
 	    }
+	    if ((pairSameChr) && (r->core.mpos >= r->core.pos) && (r->core.mpos <= vIt->pos) && (ref[vIt-pv.begin()] + alt[vIt-pv.begin()] != prevSupport)) mateCounted.insert(fragKey);
 	  }
 	}
       }
       bam_destroy1(r);
       hts_itr_destroy(itr);
-      if (seqlen) free(seq);
+      free(seq);
 
       // Output (phased) allele support
       hts_itr_t* itervcf = bcf_itr_querys(bcfidx, bcfhdr, chrName.c_str());
@@ -370,6 +383,7 @@ namespace bamstats {
 	std::cerr << "Fail to open header for " << c.vcffile.string() << std::endl;
 	return 1;
       }
+      if (!_checkVariantFile(ifile, hdr, c.vcffile.string(), c.sample)) return 1;
       bcf_hdr_destroy(hdr);
     hts_idx_destroy(bcfidx);
     bcf_close(ifile);

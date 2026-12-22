@@ -2,7 +2,7 @@ import axios from 'axios'
 import Choices from 'choices.js'
 import * as FilePond from 'filepond'
 import { saveAs } from 'file-saver/FileSaver'
-import { countBy, uniq, zip } from 'lodash'
+import { uniq, zip } from 'lodash'
 import csv from 'papaparse'
 import pako from 'pako'
 
@@ -58,14 +58,6 @@ document.addEventListener('DOMContentLoaded', () => {
       return
     }
 
-    const fileCounts = countBy(fileObjects.map(f => f.filename))
-    for (const [fileName, count] of Object.entries(fileCounts)) {
-      if (count > 1) {
-        showError(`Error: file <code>${fileName}</code> specified multiple times`)
-        return
-      }
-    }
-
     hideElement(resultContainer)
     hideElement(resultError)
     showElement(resultInfo)
@@ -73,7 +65,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     mergeInputs(fileObjects).then(() => {
       if (data) {
-        handleSuccess(data)
+        try {
+          handleSuccess(data)
+        } catch (error) {
+          console.error(error)
+          showError(`Error: cannot display the data (${error.message}).`)
+        }
       }
     })
   }
@@ -93,32 +90,58 @@ document.addEventListener('DOMContentLoaded', () => {
     )
   }
 
+  function setSelectValues(select, values, labels = values) {
+    select.values = values
+    select.setChoices(
+      values.map((v, i) => ({
+        value: String(i),
+        label: escapeHtml(labels[i]),
+        selected: i === 0
+      })),
+      'value',
+      'label',
+      true
+    )
+  }
+
+  function getSelectValue(select) {
+    return (select.values || [])[select.getValue(true)]
+  }
+
   function readFile(file) {
     const fileReader = new FileReader()
-    const isGzip = file.name.endsWith('.gz')
-
-    if (isGzip) {
-      fileReader.readAsArrayBuffer(file)
-    } else {
-      fileReader.readAsText(file)
-    }
 
     return new Promise((resolve, reject) => {
       fileReader.onload = event => {
-        let content = event.target.result
-        if (isGzip) {
-          content = pako.ungzip(content, { to: 'string' })
-        }
+        const bytes = new Uint8Array(event.target.result)
+        const isGzip =
+          bytes.length > 1 && bytes[0] === 0x1f && bytes[1] === 0x8b
+        let content
         try {
-          data = JSON.parse(content)
-          if (!data.samples) {
-            reject(`Error(${file.name}): wrong format, missing 'samples' key.`)
-          }
-          resolve(data)
+          content = isGzip
+            ? pako.ungzip(bytes, { to: 'string' })
+            : new TextDecoder().decode(bytes)
+        } catch (error) {
+          reject(`Error(${file.name}): corrupt gzip file.`)
+          return
+        }
+        let fileData
+        try {
+          fileData = JSON.parse(content)
         } catch (error) {
           reject(`Error(${file.name}): not a JSON file.`)
+          return
         }
+        if (!fileData || !Array.isArray(fileData.samples)) {
+          reject(`Error(${file.name}): wrong format, missing 'samples' key.`)
+          return
+        }
+        resolve(fileData)
       }
+      fileReader.onerror = () => {
+        reject(`Error(${file.name}): cannot read file.`)
+      }
+      fileReader.readAsArrayBuffer(file)
     })
   }
 
@@ -129,6 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     return Promise.all(fileReads)
       .then(fileData => {
+        uniqueIds(fileData, fileObjects.map(f => f.filename))
         data = {
           samples: fileData
             .map(d => d.samples)
@@ -140,6 +164,33 @@ document.addEventListener('DOMContentLoaded', () => {
         data = undefined
         showError(error)
       })
+  }
+
+  // unique ids
+  function uniqueIds(fileData, fileNames) {
+    const seen = new Set()
+    const key = (sample, rg) => JSON.stringify([sample, rg])
+    fileData.forEach((d, i) => {
+      for (const sample of d.samples) {
+        const rgIds = new Set()
+        for (const rg of sample.readGroups) {
+          const rgId = rg.id
+          for (let n = 2; rgIds.has(rg.id); n += 1) {
+            rg.id = `${rgId} #${n}`
+          }
+          rgIds.add(rg.id)
+        }
+        const sampleId = sample.id
+        const isDuplicate = () =>
+          [...rgIds].some(rg => seen.has(key(sample.id, rg)))
+        for (let n = 1; isDuplicate(); n += 1) {
+          sample.id = `${sampleId} (${fileNames[i]}${n > 1 ? ` #${n}` : ''})`
+        }
+        for (const rg of rgIds) {
+          seen.add(key(sample.id, rg))
+        }
+      }
+    })
   }
 
   function consolidateSummaries(data) {
@@ -174,34 +225,12 @@ document.addEventListener('DOMContentLoaded', () => {
         readGroups[sample.id] = new Set()
       }
       for (const rg of sample.readGroups) {
-        if (readGroups[sample.id].has(rg.id)) {
-          showError(`Error: read groups of sample '${sample.id}' are not unique.`)
-        }
         readGroups[sample.id].add(rg.id)
       }
     })
 
-    selectSample.setChoices(
-      samples.map((s, i) => ({
-        value: s,
-        label: s,
-        selected: i === 0
-      })),
-      'value',
-      'label',
-      true
-    )
-
-    selectReadGroup.setChoices(
-      [...readGroups[samples[0]].values()].map((rg, i) => ({
-        value: rg,
-        label: rg,
-        selected: i === 0
-      })),
-      'value',
-      'label',
-      true
-    )
+    setSelectValues(selectSample, samples)
+    setSelectValues(selectReadGroup, [...readGroups[samples[0]].values()])
 
     summary = {
       title: data.samples[0].summary.title,
@@ -226,8 +255,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.handleReadGroupSelectChange = handleReadGroupSelectChange
   function handleReadGroupSelectChange() {
-    const sample = selectSample.getValue(true)
-    const readGroup = selectReadGroup.getValue(true)
+    const sample = getSelectValue(selectSample)
+    const readGroup = getSelectValue(selectReadGroup)
     chartsContainer.innerHTML = ''
     populateToc(sample, readGroup)
     showElement(resultInfo)
@@ -238,18 +267,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.handleSampleSelectChange = handleSampleSelectChange
   function handleSampleSelectChange() {
-    const sample = selectSample.getValue(true)
+    const sample = getSelectValue(selectSample)
     const rgs = [...readGroups[sample].values()]
-    selectReadGroup.setChoices(
-      rgs.map((rg, i) => ({
-        value: rg,
-        label: rg,
-        selected: i === 0
-      })),
-      'value',
-      'label',
-      true
-    )
+    setSelectValues(selectReadGroup, rgs)
     const readGroup = rgs[0]
     chartsContainer.innerHTML = ''
     populateToc(sample, readGroup)
@@ -265,21 +285,16 @@ document.addEventListener('DOMContentLoaded', () => {
       .find(s => s.readGroups.find(rg => rg.id === readGroup))
       .readGroups.find(rg => rg.id === readGroup)
 
-    selectToc.setChoices(
-      dataRg.metrics.map((metric, i) => ({
-        value: metric.id,
-        label: metric.title,
-        selected: i === 0
-      })),
-      'value',
-      'label',
-      true
+    setSelectValues(
+      selectToc,
+      dataRg.metrics.map(metric => metric.id),
+      dataRg.metrics.map(metric => metric.title)
     )
   }
 
   window.handleTocChange = handleTocChange
   function handleTocChange() {
-    const targetId = selectToc.getValue(true)
+    const targetId = getSelectValue(selectToc)
     setTimeout(() => {
       const el = document.getElementById(targetId)
       if (el) el.scrollIntoView()
@@ -303,6 +318,10 @@ document.addEventListener('DOMContentLoaded', () => {
       .readGroups.find(rg => rg.id === readGroup)
 
     for (const metric of dataRg.metrics) {
+      if (!Object.prototype.hasOwnProperty.call(chartDispatch, metric.type)) {
+        console.warn(`Skipping metric of unknown type '${metric.type}'`)
+        continue
+      }
       chartDispatch[metric.type](metric, chartsContainer)
     }
   }
@@ -319,9 +338,9 @@ document.addEventListener('DOMContentLoaded', () => {
           ? metricData.x.data[i].values
           : metricData.x.data[0].values
       const trace = {
-        x: xData,
+        x: xData.map(x => (typeof x === 'string' ? escapeHtml(x) : x)),
         y: metricData.y.data[i].values,
-        name: metricData.y.data[i].title || ''
+        name: escapeHtml(metricData.y.data[i].title || '')
       }
       if (metricData.type === 'bar') {
         trace.type = 'bar'
@@ -329,19 +348,19 @@ document.addEventListener('DOMContentLoaded', () => {
       chartData.push(trace)
     }
 
-    let title = metricData.title
+    let title = escapeHtml(metricData.title)
     if (metricData.subtitle) {
-      title += `<br>${metricData.subtitle}`
+      title += `<br>${escapeHtml(metricData.subtitle)}`
     }
 
     const layout = {
       title,
       xaxis: {
-        title: metricData.x.axis.title,
+        title: escapeHtml(metricData.x.axis.title),
         zeroline: false
       },
       yaxis: {
-        title: metricData.y.axis.title,
+        title: escapeHtml(metricData.y.axis.title),
         zeroline: false
       }
     }
@@ -378,7 +397,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
         }
-        layout.yaxis.range = yAxisRange
+        if (yAxisRange[0] !== yAxisRange[1]) {
+          layout.yaxis.range = yAxisRange
+        }
       }
     }
 
@@ -391,13 +412,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function table(tableData, parent) {
     const html = `
-      <h4>${tableData.title}</h4>
+      <h4>${escapeHtml(tableData.title)}</h4>
       <div style="overflow-x: auto;">
         <table class="table table-sm table-striped table-hover">
           <thead>
             <tr>
               ${tableData.data.columns
-                .map(title => `<th scope="col">${title}</th>`)
+                .map(title => `<th scope="col">${escapeHtml(title)}</th>`)
                 .join('')}
             </tr>
           </thead>
@@ -408,7 +429,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${row
                   .map(
                     (value, i) =>
-                      `<td title="${tableData.data.columns[i]}">${value}</td>`
+                      `<td title="${escapeHtml(
+                        tableData.data.columns[i]
+                      )}">${escapeHtml(value)}</td>`
                   )
                   .join('')}
               </tr>`
@@ -426,7 +449,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function summaryTable(tableData, transpose = false) {
     let html = `
-      <h4>${tableData.title}</h4>
+      <h4>${escapeHtml(tableData.title)}</h4>
       <div class="mb-2">
         <button type="button" class="btn btn-outline-primary" onclick="transpose()">
           <i class="fas fa-redo-alt" style="margin-right: 5px;"></i>
@@ -450,10 +473,10 @@ document.addEventListener('DOMContentLoaded', () => {
               ${row
                 .map((value, i) => {
                   if (i === 0) {
-                    return `<th scope="row">${value}</th>`
+                    return `<th scope="row">${escapeHtml(value)}</th>`
                   }
-                  return `<td title="${row[0]}">${
-                    value === null ? '—' : value
+                  return `<td title="${escapeHtml(row[0])}">${
+                    value === null ? '—' : escapeHtml(value)
                   }</td>`
                 })
                 .join('')}
@@ -469,7 +492,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <thead>
             <tr>
               ${tableData.data.columns
-                .map(title => `<th scope="col">${title}</th>`)
+                .map(title => `<th scope="col">${escapeHtml(title)}</th>`)
                 .join('')}
             </tr>
           </thead>
@@ -480,8 +503,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${row
                   .map(
                     (value, i) =>
-                      `<td title="${tableData.data.columns[i]}">${
-                        value === null ? '—' : value
+                      `<td title="${escapeHtml(tableData.data.columns[i])}">${
+                        value === null ? '—' : escapeHtml(value)
                       }</td>`
                   )
                   .join('')}
@@ -538,8 +561,10 @@ document.addEventListener('DOMContentLoaded', () => {
         handleSuccess(data)
       })
       .catch(error => {
-        // FIXME proper error handling
         console.error(error)
+        showError(
+          `Error: cannot load example '${filename}' (${error.message}).`
+        )
       })
   }
 
@@ -550,7 +575,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     showElement(resultError)
     const errorMsg = document.querySelector('#error-message')
-    if (errorMsg) errorMsg.innerHTML = message
+    if (errorMsg) errorMsg.textContent = message
+  }
+
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&#34;')
+      .replace(/'/g, '&#39;')
   }
 
   function showElement(element) {

@@ -132,8 +132,16 @@ namespace bamstats
       unsigned int wSize = c.window_size;
       unsigned int wOffset = c.window_offset;
       if (c.window_num > 0) {
-	wSize=(target_len / c.window_num) + 1;
-	wOffset=wSize;
+	// Equally sized windows
+	for(uint32_t i = 0; i < c.window_num; ++i) {
+	  ItvChr itv;
+	  itv.start = (int32_t) (((uint64_t) i * (uint64_t) target_len) / c.window_num);
+	  itv.end = (int32_t) (((uint64_t) (i + 1) * (uint64_t) target_len) / c.window_num);
+	  if (itv.start >= itv.end) continue;
+	  itv.id = chr + ":" + boost::lexical_cast<std::string>(itv.start) + "-" + boost::lexical_cast<std::string>(itv.end);
+	  intvec.push_back(itv);
+	}
+	return true;
       }
       while (pos < target_len) {
 	uint32_t window_len = pos+wSize;
@@ -257,7 +265,7 @@ namespace bamstats
       std::sort(itv.begin(), itv.end());
       for(uint32_t i = 0; i < itv.size(); ++i) {
 	uint64_t covsum = 0;
-	for(int32_t k = itv[i].start; k < itv[i].end; ++k) covsum += cov[k];
+	for(int32_t k = itv[i].start; ((k < itv[i].end) && (k < (int32_t) hdr->target_len[refIndex])); ++k) covsum += cov[k];
 	dataOut << std::string(hdr->target_name[refIndex]) << "\t" << itv[i].start << "\t" << itv[i].end << "\t" << itv[i].id << "\t" << covsum << std::endl;
       }
     }
@@ -344,6 +352,10 @@ namespace bamstats
       std::cout << std::endl;
       std::cout << "Usage: alfred " << argv[0] << " [OPTIONS] <aligned.bam>" << std::endl;
       std::cout << visible_options << "\n";
+      return 1;
+    }
+    if ((c.window_size == 0) || (c.window_offset == 0)) {
+      std::cerr << "Window size and window offset need to be greater than zero." << std::endl;
       return 1;
     }
 

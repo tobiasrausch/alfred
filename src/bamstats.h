@@ -120,16 +120,18 @@ namespace bamstats
     }
     typedef boost::unordered_map<std::string, ReadGroupStats> TRGMap;
     TRGMap rgMap;
-    for(typename TRgSet::const_iterator itRg = rgs.begin(); itRg != rgs.end(); ++itRg) {
-      if (((c.ignoreRG) && (*itRg == "DefaultLib")) || ((c.singleRG) && (*itRg == c.rgname)) || ((!c.ignoreRG) && (!c.singleRG))) {
-	rgMap.insert(std::make_pair(*itRg, ReadGroupStats(hdr->n_targets)));
-	for(int32_t refIndex = 0; refIndex < hdr->n_targets; ++refIndex) {
-	  typename BedCounts::TRgBpMap::iterator itChr = be.gCov[refIndex].insert(std::make_pair(*itRg, typename BedCounts::TBpCov())).first;
-	  itChr->second.resize(rf.gRegions[refIndex].size());
-	  typename BedCounts::TOnTargetMap::iterator itOT = be.onTarget.insert(std::make_pair(*itRg, typename BedCounts::TOnTargetBp())).first;
-	  itOT->second.resize(be.onTSize, 0);
-	}
+    auto addReadGroup = [&](std::string const& rgName) -> typename TRGMap::iterator {
+      typename TRGMap::iterator itNew = rgMap.insert(std::make_pair(rgName, ReadGroupStats(hdr->n_targets))).first;
+      for(int32_t refIndex = 0; refIndex < hdr->n_targets; ++refIndex) {
+	typename BedCounts::TRgBpMap::iterator itChr = be.gCov[refIndex].insert(std::make_pair(rgName, typename BedCounts::TBpCov())).first;
+	itChr->second.resize(rf.gRegions[refIndex].size());
+	typename BedCounts::TOnTargetMap::iterator itOT = be.onTarget.insert(std::make_pair(rgName, typename BedCounts::TOnTargetBp())).first;
+	itOT->second.resize(be.onTSize, 0);
       }
+      return itNew;
+    };
+    for(typename TRgSet::const_iterator itRg = rgs.begin(); itRg != rgs.end(); ++itRg) {
+      if (((c.ignoreRG) && (*itRg == "DefaultLib")) || ((c.singleRG) && (*itRg == c.rgname)) || ((!c.ignoreRG) && (!c.singleRG))) addReadGroup(*itRg);
     }
 
     // Parse reference and BAM file
@@ -238,6 +240,7 @@ namespace bamstats
 
     // Parse genome
     int32_t refIndex = -1;
+    uint64_t flushedNonN = 0;
     bam1_t* rec = bam_init1();
     while (_samRead1(samfile, hdr, rec) >= 0) {
       // New chromosome?
@@ -260,6 +263,7 @@ namespace bamstats
 	    }
 	    itRg->second.bc.cov.clear();
 	  }
+	  flushedNonN += hdr->target_len[refIndex] - rf.chrGC[refIndex].ncount;
 	  if (seq != NULL) free(seq);
 	}
 	refIndex = rec->core.tid;
@@ -284,8 +288,11 @@ namespace bamstats
       }
       typename TRGMap::iterator itRg = rgMap.find(rG);
       if (itRg == rgMap.end()) {
-	std::cerr << "Missing read group: " << rG << std::endl;
-	return 1;
+	// Reads without read group tag or with a read group that is not in the header
+	std::cerr << "Warning: Read group " << rG << " is not defined in the BAM header." << std::endl;
+	itRg = addReadGroup(rG);
+	itRg->second.bc.bpWithCoverage[0] += flushedNonN;
+	if (refIndex != -1) itRg->second.bc.cov.resize(hdr->target_len[refIndex], 0);
       }
 
       // Alignments behind the reference end
@@ -375,11 +382,16 @@ namespace bamstats
       if (miptr) {
 	c.isMitagged = true;
 	++itRg->second.rc.mitagged;
-	int32_t mitag = bam_aux2i(miptr);
-	if ((mitag>=0) && (mitag < itRg->second.rc.maxUMI)) {
-	  // Lazy resize
-	  if (itRg->second.rc.umi.empty()) itRg->second.rc.umi.resize(itRg->second.rc.maxUMI, false);
-	  itRg->second.rc.umi[mitag] = true;
+	if (*miptr == 'Z') {
+	  // MI:Z as defined in the SAM specification
+	  itRg->second.rc.umiHash.insert(std::hash<std::string>()(std::string(bam_aux2Z(miptr))));
+	} else {
+	  int32_t mitag = bam_aux2i(miptr);
+	  if ((mitag>=0) && (mitag < itRg->second.rc.maxUMI)) {
+	    // Lazy resize
+	    if (itRg->second.rc.umi.empty()) itRg->second.rc.umi.resize(itRg->second.rc.maxUMI, false);
+	    itRg->second.rc.umi[mitag] = true;
+	  }
 	}
       }
       
@@ -410,6 +422,7 @@ namespace bamstats
       sequence.resize(rec->core.l_qseq);
       uint8_t* seqptr = bam_get_seq(rec);
       uint8_t* qualptr = bam_get_qual(rec);
+      bool hasQual = ((rec->core.l_qseq > 0) && (qualptr[0] != 0xff)); // Base qualities can be missing
       for (int32_t i = 0; i < rec->core.l_qseq; ++i) {
 	quality[i] = qualptr[i];
 	sequence[i] = "=ACMGRSVTWYHKDBN"[bam_seqi(seqptr, i)];
@@ -418,14 +431,20 @@ namespace bamstats
 	if (rec->core.flag & BAM_FREVERSE) {
 	  relpos = rec->core.l_qseq - i - 1;
 	  if (relpos < itRg->second.rc.maxReadLength) {
-	    itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos] += (uint64_t) quality[i];
+	    if (hasQual) {
+	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos] += (uint64_t) quality[i];
+	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
+	    }
 	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.tCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.gCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'G') || (sequence[i] == 'g')) ++itRg->second.rc.cCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'T') || (sequence[i] == 't')) ++itRg->second.rc.aCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	  } else {
-	    itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength] += (uint64_t) quality[i];
+	    if (hasQual) {
+	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength] += (uint64_t) quality[i];
+	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
+	    }
 	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
 	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.tCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
 	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.gCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
@@ -434,14 +453,20 @@ namespace bamstats
 	  }
 	} else {
 	  if (relpos < itRg->second.rc.maxReadLength) {
-	    itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos] += (uint64_t) quality[i];
+	    if (hasQual) {
+	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos] += (uint64_t) quality[i];
+	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
+	    }
 	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.aCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.cCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'G') || (sequence[i] == 'g')) ++itRg->second.rc.gCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	    else if ((sequence[i] == 'T') || (sequence[i] == 't')) ++itRg->second.rc.tCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
 	  } else {
-	    itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength] += (uint64_t) quality[i];
+	    if (hasQual) {
+	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength] += (uint64_t) quality[i];
+	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
+	    }
 	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
 	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.aCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
 	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.cCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];

@@ -194,7 +194,7 @@ namespace bamstats
 	  row.push_back(itRg->second.rc.mitagged);
 	  if (totalReadCount > 0) row.push_back((double) itRg->second.rc.mitagged / (double) totalReadCount);
 	  else row.push_back(nullptr);
-	  row.push_back(itRg->second.rc.umi.count());
+	  row.push_back(itRg->second.rc.umi.count() + itRg->second.rc.umiHash.size());
 	}
 	if (c.isHaplotagged) {
 	  row.push_back(itRg->second.rc.haplotagged);
@@ -482,7 +482,7 @@ namespace bamstats
 	  nlohmann::json valy = nlohmann::json::array();
 	  uint32_t lastValidBQIdx = _lastNonZeroIdxACGTN(itRg->second.rc, 0);
 	  for(uint32_t i = 0; i <= lastValidBQIdx; ++i) {
-	    uint64_t bcount = itRg->second.rc.aCount[0][i] + itRg->second.rc.cCount[0][i] + itRg->second.rc.gCount[0][i] + itRg->second.rc.tCount[0][i] + itRg->second.rc.nCount[0][i];
+	    uint64_t bcount = itRg->second.rc.bqN[0][i];
 	    if (bcount > 0) valy.push_back((double) (itRg->second.rc.bqCount[0][i]) / (double) (bcount));
 	    else valy.push_back(nullptr);
 	  }
@@ -496,7 +496,7 @@ namespace bamstats
 	  nlohmann::json valy = nlohmann::json::array();
 	  uint32_t lastValidBQIdx = _lastNonZeroIdxACGTN(itRg->second.rc, 1);
 	  for(uint32_t i = 0; i <= lastValidBQIdx; ++i) {
-	    uint64_t bcount = itRg->second.rc.aCount[1][i] + itRg->second.rc.cCount[1][i] + itRg->second.rc.gCount[1][i] + itRg->second.rc.tCount[1][i] + itRg->second.rc.nCount[1][i];
+	    uint64_t bcount = itRg->second.rc.bqN[1][i];
 	    if (bcount > 0) valy.push_back((double) (itRg->second.rc.bqCount[1][i]) / (double) (bcount));
 	    else valy.push_back(nullptr);
 	  }

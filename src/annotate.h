@@ -76,9 +76,11 @@ namespace bamstats
 
       // Flag feature positions
       typedef boost::dynamic_bitset<> TBitSet;
-      TBitSet featureBitMap(250000000);
+      int32_t maxFeatureEnd = 0;
+      for(uint32_t i = 0; i < gRegions[refIndex].size(); ++i) maxFeatureEnd = std::max(maxFeatureEnd, (int32_t) gRegions[refIndex][i].end);
+      TBitSet featureBitMap(maxFeatureEnd);
       for(uint32_t i = 0; i < gRegions[refIndex].size(); ++i)
-	for(int32_t k = gRegions[refIndex][i].start; k < gRegions[refIndex][i].end; ++k) featureBitMap[k] = 1;
+	for(int32_t k = std::max(0, gRegions[refIndex][i].start); ((k < gRegions[refIndex][i].end) && (k < (int32_t) featureBitMap.size())); ++k) featureBitMap[k] = 1;
 
       // Annotate intervals
       std::ifstream chrFile(c.infile.string().c_str(), std::ifstream::in);
@@ -92,7 +94,7 @@ namespace bamstats
 	  Tokenizer::iterator tokIter = tokens.begin();
 	  if (tokIter!=tokens.end()) {
 	    std::string chrName = *tokIter++;
-	    if (c.nchr.find(chrName)->second != refIndex) continue;
+	    if ((c.nchr.find(chrName) == c.nchr.end()) || (c.nchr.find(chrName)->second != refIndex)) continue;
 	    int32_t start = boost::lexical_cast<int32_t>(*tokIter++);
 	    int32_t end = boost::lexical_cast<int32_t>(*tokIter++);
 	    {
@@ -104,7 +106,7 @@ namespace bamstats
 	    typedef std::vector<int32_t> TFeaturePos;
 	    TFeaturePos featurepos;
 	    int32_t realstart = std::max(0, start - c.maxDistance);
-	    int32_t realend = std::min(250000000, end + c.maxDistance);
+	    int32_t realend = std::min((int32_t) featureBitMap.size(), end + c.maxDistance);
 	    for(int32_t i = realstart; i<realend; ++i)
 	      if (featureBitMap[i]) featurepos.push_back(i);
 

@@ -50,6 +50,7 @@ namespace bamstats
     // Pair qualities and features
     typedef boost::unordered_map<std::size_t, uint8_t> TQualities;
     TQualities qualities;
+    boost::unordered_map<std::size_t, uint32_t> mateBases;
 
     // Normalize read-counts
     double normFactor = 1;
@@ -79,6 +80,10 @@ namespace bamstats
 	      lastAlignedPosReads.insert(hash_string(bam_get_qname(rec)));
 	      std::size_t hv = hash_pair(rec);
 	      qualities[hv] = rec->core.qual;
+	      uint32_t* cigar = bam_get_cigar(rec);
+	      for (std::size_t i = 0; i < rec->core.n_cigar; ++i) {
+		if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) mateBases[hv] += bam_cigar_oplen(cigar[i]);
+	      }
 	    } else {
 	      // Second read
 	      std::size_t hv = hash_pair_mate(rec);
@@ -89,8 +94,8 @@ namespace bamstats
 	      // Pair quality
 	      if (pairQuality < c.minQual) continue; // Low quality pair
 	      
-	  
-	      // Get bases
+	      // Get bases of both mates
+	      totalPairs += mateBases[hv];
 	      uint32_t* cigar = bam_get_cigar(rec);
 	      for (std::size_t i = 0; i < rec->core.n_cigar; ++i) {
 		if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) {
@@ -112,9 +117,10 @@ namespace bamstats
 	bam_destroy1(rec);
 	hts_itr_destroy(iter);
 	qualities.clear();
+	mateBases.clear();
       }
       // Normalize to 100bp paired-end reads
-      normFactor = ((double) ((uint64_t) (c.normalize)) / (double) totalPairs) * 100 * 2;
+      if (totalPairs) normFactor = ((double) ((uint64_t) (c.normalize)) / (double) totalPairs) * 100 * 2;
     }
     
     // Open output file

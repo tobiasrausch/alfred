@@ -166,6 +166,10 @@ namespace bamstats {
       std::cout << visible_options << "\n";
       return 1;
     } 
+    if (c.wsize == 0) {
+      std::cerr << "Window size needs to be greater than zero." << std::endl;
+      return 1;
+    }
     
     // Check genome
     if (!(boost::filesystem::exists(c.genome) && boost::filesystem::is_regular_file(c.genome) && boost::filesystem::file_size(c.genome))) {

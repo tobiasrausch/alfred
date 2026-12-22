@@ -40,6 +40,14 @@ namespace bamstats
     boost::filesystem::path outfile;
   };
 
+  inline std::string
+  _fpkm(double const count, double const total, double const length) {
+    if ((total <= 0) || (length <= 0)) return "NA";
+    std::ostringstream s;
+    s << (count * (double) 1000000000) / (total * length);
+    return s.str();
+  }
+
   template<typename TConfig, typename TGenomicRegions, typename TFeatureCounter>
   inline int32_t
   bed_counter(TConfig const& c, TGenomicRegions& gRegions, TFeatureCounter& fc) {
@@ -58,9 +66,11 @@ namespace bamstats
 
       // Flag feature positions
       typedef boost::dynamic_bitset<> TBitSet;
-      TBitSet featureBitMap(250000000);
+      int32_t maxFeatureEnd = 0;
+      for(uint32_t i = 0; i < gRegions[refIndex].size(); ++i) maxFeatureEnd = std::max(maxFeatureEnd, (int32_t) gRegions[refIndex][i].end);
+      TBitSet featureBitMap(maxFeatureEnd);
       for(uint32_t i = 0; i < gRegions[refIndex].size(); ++i)
-	for(int32_t k = gRegions[refIndex][i].start; k < gRegions[refIndex][i].end; ++k) featureBitMap[k] = 1;
+	for(int32_t k = std::max(0, gRegions[refIndex][i].start); ((k < gRegions[refIndex][i].end) && (k < (int32_t) featureBitMap.size())); ++k) featureBitMap[k] = 1;
 
       // Count hits
       std::ifstream chrFile(c.bamFile.string().c_str(), std::ifstream::in);
@@ -74,7 +84,7 @@ namespace bamstats
 	  Tokenizer::iterator tokIter = tokens.begin();
 	  if (tokIter!=tokens.end()) {
 	    std::string chrName = *tokIter++;
-	    if (c.nchr.find(chrName)->second != refIndex) continue;
+	    if ((c.nchr.find(chrName) == c.nchr.end()) || (c.nchr.find(chrName)->second != refIndex)) continue;
 	    int32_t start = boost::lexical_cast<int32_t>(*tokIter++);
 	    int32_t end = boost::lexical_cast<int32_t>(*tokIter++);
 	    char strand = '*';
@@ -90,7 +100,7 @@ namespace bamstats
 	    if (start >= end) continue;  // Bed has right-open intervals
 	    typedef std::vector<int32_t> TFeaturePos;
 	    TFeaturePos featurepos;
-	    for(int32_t i = start; i<end; ++i)
+	    for(int32_t i = std::max(0, start); ((i < end) && (i < (int32_t) featureBitMap.size())); ++i)
 	      if (featureBitMap[i]) featurepos.push_back(i);
 
 	    // Find feature
@@ -184,7 +194,7 @@ namespace bamstats
       typedef boost::dynamic_bitset<> TBitSet;
       TBitSet featureBitMap(hdr->target_len[refIndex]);
       for(uint32_t i = 0; i < gRegions[refIndex].size(); ++i)
-	for(int32_t k = gRegions[refIndex][i].start; k < gRegions[refIndex][i].end; ++k) featureBitMap[k] = 1;
+	for(int32_t k = std::max(0, gRegions[refIndex][i].start); ((k < gRegions[refIndex][i].end) && (k < (int32_t) featureBitMap.size())); ++k) featureBitMap[k] = 1;
 
       // Count reads
       hts_itr_t* iter = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
@@ -225,7 +235,7 @@ namespace bamstats
 	    //Nop
 	  } else if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) {
 	    for(std::size_t k = 0; k<bam_cigar_oplen(cigar[i]); ++k, ++sp, ++gp)
-	      if (featureBitMap[gp]) featurepos.push_back(gp);
+	      if ((gp < (int32_t) featureBitMap.size()) && (featureBitMap[gp])) featurepos.push_back(gp);
 	  } else if (bam_cigar_op(cigar[i]) == BAM_CPAD) {
 	  } else {
 	    std::cerr << "Unknown Cigar options" << std::endl;
@@ -366,6 +376,13 @@ namespace bamstats
 	pGenes.push_back(fc[idval]);
       }
     }
+    if (pGenes.empty()) {
+      if (c.normalize != "raw") std::cerr << "Warning: No protein-coding genes annotated, FPKM normalization uses all genes." << std::endl;
+      for(uint32_t idval = 0; idval < fc.size(); ++idval) {
+	totalReadProtein += fc[idval];
+	pGenes.push_back(fc[idval]);
+      }
+    }
     std::sort(pGenes.begin(), pGenes.end());
     int32_t uqval = 0;
     if (!pGenes.empty()) uqval = pGenes[(int32_t) ((pGenes.size() * 3) / 4)];
@@ -382,21 +399,21 @@ namespace bamstats
       // FPKM
       fcfile << "gene\t" << c.sampleName << std::endl;
       for(uint32_t idval = 0; idval < geneIds.size(); ++idval) {
-	double fpkm = ((double) (fc[idval]) * (double) 1000000000) / ((double) (totalReadProtein) * (double) geneLength[idval]);
+	std::string fpkm = _fpkm(fc[idval], totalReadProtein, geneLength[idval]);
 	fcfile << geneIds[idval] << "\t" << fpkm << std::endl;
       }
     } else if (c.normalize == "fpkm_uq") {
       // FPKM-UQ
       fcfile << "gene\t" << c.sampleName << std::endl;
       for(uint32_t idval = 0; idval < geneIds.size(); ++idval) {
-	double fpkm_uq = ((double) (fc[idval]) * (double) 1000000000) / ((double) (uqval) * (double) geneLength[idval]);
+	std::string fpkm_uq = _fpkm(fc[idval], uqval, geneLength[idval]);
 	fcfile << geneIds[idval] << "\t" << fpkm_uq << std::endl;
       }
     } else if (c.normalize == "all") {
       fcfile << "gene\t" << c.sampleName + "_raw" << "\t" << c.sampleName + "_fpkm" << "\t" << c.sampleName + "_fpkm_uq" << std::endl;
       for(uint32_t idval = 0; idval < geneIds.size(); ++idval) {
-	double fpkm = ((double) (fc[idval]) * (double) 1000000000) / ((double) (totalReadProtein) * (double) geneLength[idval]);
-	double fpkm_uq = ((double) (fc[idval]) * (double) 1000000000) / ((double) (uqval) * (double) geneLength[idval]);
+	std::string fpkm = _fpkm(fc[idval], totalReadProtein, geneLength[idval]);
+	std::string fpkm_uq = _fpkm(fc[idval], uqval, geneLength[idval]);
 	fcfile << geneIds[idval] << "\t" << fc[idval] << "\t" << fpkm << "\t" << fpkm_uq << std::endl;
       }
     } else {

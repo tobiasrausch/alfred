@@ -81,6 +81,7 @@ namespace bamstats
 	int32_t seqlen = -1;
 	std::string tname(hdr->target_name[refIndex]);
 	seq = faidx_fetch_seq(fai, tname.c_str(), 0, hdr->target_len[refIndex], &seqlen);
+	if ((seq == NULL) || (seqlen != (int32_t) hdr->target_len[refIndex])) throw std::runtime_error("Chromosome " + tname + " is missing in the reference or has a different length.");
       }
       
       // Get read sequence
