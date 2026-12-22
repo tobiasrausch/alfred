@@ -125,6 +125,16 @@ int qc(int argc, char **argv) {
   if (c.nXChrLen > 1) c.nXChrLen = 1;
   else if (c.nXChrLen < 0) c.nXChrLen = 0;
 
+  // Check output files
+  if ((c.hasTsvOut) && (!_outputWritable(c.outfile))) {
+    std::cerr << "Cannot write output file: " << c.outfile.string() << std::endl;
+    return 1;
+  }
+  if ((c.hasJsonOut) && (!_outputWritable(c.jsonout))) {
+    std::cerr << "Cannot write output file: " << c.jsonout.string() << std::endl;
+    return 1;
+  }
+
   // Check genome
   if (!(boost::filesystem::exists(c.genome) && boost::filesystem::is_regular_file(c.genome) && boost::filesystem::file_size(c.genome))) {
     std::cerr << "Input reference file is missing: " << c.genome.string() << std::endl;
@@ -158,11 +168,19 @@ int qc(int argc, char **argv) {
     }
   }
   bam_hdr_t* hdr = sam_hdr_read(samfile);
+  if (hdr == NULL) {
+    std::cerr << "Fail to read header of " << c.bamFile.string() << std::endl;
+    return 1;
+  }
   faidx_t* fai = fai_load(c.genome.string().c_str());
   for(int32_t refIndex=0; refIndex < hdr->n_targets; ++refIndex) {
     std::string tname(hdr->target_name[refIndex]);
     if (!faidx_has_seq(fai, tname.c_str())) {
       std::cerr << "BAM file chromosome " << hdr->target_name[refIndex] << " is NOT present in your reference file " << c.genome.string() << std::endl;
+      return 1;
+    }
+    if ((int64_t) faidx_seq_len(fai, tname.c_str()) != (int64_t) hdr->target_len[refIndex]) {
+      std::cerr << "Chromosome " << hdr->target_name[refIndex] << " has a different length in the BAM header (" << hdr->target_len[refIndex] << ") and in your reference file (" << faidx_seq_len(fai, tname.c_str()) << "). Wrong genome build?" << std::endl;
       return 1;
     }
   }

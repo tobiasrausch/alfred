@@ -50,10 +50,7 @@ namespace bamstats
       boost::char_separator<char> sep(" \t,;");
       Tokenizer tokens(gline, sep);
       Tokenizer::iterator tokIter = tokens.begin();
-      if (tokIter==tokens.end()) {
-	std::cerr << "Empty line in BED file!" << std::endl;
-	return 0;
-      }
+      if (tokIter==tokens.end()) continue; // Skip empty lines
       std::string chrName=*tokIter++;
       if (c.nchr.find(chrName) == c.nchr.end()) continue;
       int32_t chrid = c.nchr.find(chrName)->second;
@@ -110,7 +107,7 @@ namespace bamstats
     // Overlapping intervals for each label
     TGenomicRegions overlappingRegions;
     overlappingRegions.resize(gRegions.size(), TChromosomeRegions());
-    parseBEDAll(c, overlappingRegions, geneIds, pCoding);
+    if (!parseBEDAll(c, overlappingRegions, geneIds, pCoding)) return 0;
 
     // Make intervals non-overlapping for each label
     for(uint32_t refIndex = 0; refIndex < overlappingRegions.size(); ++refIndex) {

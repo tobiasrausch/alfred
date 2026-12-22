@@ -100,7 +100,7 @@ namespace bamstats {
       TAlleleSupport alt(pv.size(), 0);
       hts_itr_t* itr = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
       bam1_t* r = bam_init1();
-      while (sam_itr_next(samfile, itr, r) >= 0) {
+      while (_samItrNext(samfile, itr, r) >= 0) {
 	if (r->core.flag & (BAM_FSECONDARY | BAM_FQCFAIL | BAM_FDUP | BAM_FSUPPLEMENTARY | BAM_FUNMAP)) continue;
 	if ((r->core.qual < c.minMapQual) || (r->core.tid<0)) continue;
 	if ((r->core.flag & BAM_FPAIRED) && (r->core.flag & BAM_FMUNMAP)) continue;
@@ -181,6 +181,8 @@ namespace bamstats {
 		    }
 		  }
 		}
+	      }
+	      else if (bam_cigar_op(cigar[i]) == BAM_CPAD) {
 	      }
 	      else {
 		std::cerr << "Unknown Cigar options" << std::endl;
@@ -315,6 +317,12 @@ namespace bamstats {
     if (!vm.count("full")) c.outputAll = false;
     else c.outputAll = true;
     
+    // Check output file
+    if (!_outputWritable(c.as)) {
+      std::cerr << "Cannot write output file: " << c.as.string() << std::endl;
+      return 1;
+    }
+
     // Check input BAM file
     if (vm.count("input-file")) {
       if (!(boost::filesystem::exists(c.bamfile) && boost::filesystem::is_regular_file(c.bamfile) && boost::filesystem::file_size(c.bamfile))) {

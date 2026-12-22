@@ -52,6 +52,7 @@ namespace bamstats
     boost::filesystem::path gtfFile;
     boost::filesystem::path bedFile;
     boost::filesystem::path bamFile;
+    boost::filesystem::path genome;
     boost::filesystem::path outintra;
     boost::filesystem::path outinter;
     boost::filesystem::path outnovel;
@@ -66,6 +67,7 @@ namespace bamstats
     
     // Load bam file
     samFile* samfile = sam_open(c.bamFile.string().c_str(), "r");
+    if ((samfile != NULL) && (!c.genome.empty())) hts_set_fai_filename(samfile, c.genome.string().c_str());
     hts_idx_t* idx = sam_index_load(samfile, c.bamFile.string().c_str());
     bam_hdr_t* hdr = sam_hdr_read(samfile);
 
@@ -101,7 +103,7 @@ namespace bamstats
       // Count reads
       hts_itr_t* iter = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
       bam1_t* rec = bam_init1();
-      while (sam_itr_next(samfile, iter, rec) >= 0) {
+      while (_samItrNext(samfile, iter, rec) >= 0) {
 	if (rec->core.flag & (BAM_FQCFAIL | BAM_FDUP | BAM_FUNMAP)) continue;
 	if (rec->core.qual < c.minQual) continue; // Low quality read
 
@@ -177,6 +179,7 @@ namespace bamstats
 	  } else if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) {
 	    sp += bam_cigar_oplen(cigar[i]);
 	    gp += bam_cigar_oplen(cigar[i]);
+	  } else if (bam_cigar_op(cigar[i]) == BAM_CPAD) {
 	  } else {
 	    std::cerr << "Unknown Cigar options" << std::endl;
 	    return 1;
@@ -316,6 +319,7 @@ namespace bamstats
       for(typename TExonJctCount::const_iterator itE = ejct[refIndex].begin(); itE != ejct[refIndex].end(); ++itE) {
 	int32_t e1 = itE->first.first;
 	int32_t e2 = itE->first.second;
+	if (ecoord[e1].first > ecoord[e2].first) std::swap(e1, e2);
 	// Different Genes?
 	if (etol[e1] != etol[e2]) {
 	  interfile << geneIds[etol[e1]] << '\t' << chrName[lidToRefIndex[etol[e1]]] << ':' << ecoord[e1].first << '-' << ecoord[e1].second << '\t' << geneIds[etol[e2]] << '\t' << chrName[lidToRefIndex[etol[e2]]] << ':' << ecoord[e2].first << '-' << ecoord[e2].second << '\t' << itE->second << std::endl;
@@ -401,6 +405,7 @@ namespace bamstats
     boost::program_options::options_description generic("Generic options");
     generic.add_options()
       ("help,?", "show help message")
+      ("reference", boost::program_options::value<boost::filesystem::path>(&c.genome), "reference fasta file")
       ("map-qual,m", boost::program_options::value<uint16_t>(&c.minQual)->default_value(10), "min. mapping quality")
       ("stranded,s", boost::program_options::value<uint16_t>(&c.stranded)->default_value(0), "strand-specific counting (0: unstranded, 1: stranded, 2: reverse stranded)")
       ("outintra,o", boost::program_options::value<boost::filesystem::path>(&c.outintra)->default_value("intra.tsv"), "intra-gene exon-exon junction reads")
@@ -450,12 +455,36 @@ namespace bamstats
     if (vm.count("outnovel")) c.novelJct = true;
     else c.novelJct = false;
 
+    // Check output file
+    if (!_outputWritable(c.outintra)) {
+      std::cerr << "Cannot write output file: " << c.outintra.string() << std::endl;
+      return 1;
+    }
+
+    // Check output file
+    if (!_outputWritable(c.outinter)) {
+      std::cerr << "Cannot write output file: " << c.outinter.string() << std::endl;
+      return 1;
+    }
+
+    // Check output file
+    if ((c.novelJct) && (!_outputWritable(c.outnovel))) {
+      std::cerr << "Cannot write output file: " << c.outnovel.string() << std::endl;
+      return 1;
+    }
+
+    // Check reference
+    if ((vm.count("reference")) && (!(boost::filesystem::exists(c.genome) && boost::filesystem::is_regular_file(c.genome) && boost::filesystem::file_size(c.genome)))) {
+      std::cerr << "Input reference file is missing: " << c.genome.string() << std::endl;
+      return 1;
+    }
     // Check bam file
     if (!(boost::filesystem::exists(c.bamFile) && boost::filesystem::is_regular_file(c.bamFile) && boost::filesystem::file_size(c.bamFile))) {
       std::cerr << "Alignment file is missing: " << c.bamFile.string() << std::endl;
       return 1;
     } else {
       samFile* samfile = sam_open(c.bamFile.string().c_str(), "r");
+      if ((samfile != NULL) && (!c.genome.empty())) hts_set_fai_filename(samfile, c.genome.string().c_str());
       if (samfile == NULL) {
 	std::cerr << "Fail to open file " << c.bamFile.string() << std::endl;
 	return 1;

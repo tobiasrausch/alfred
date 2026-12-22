@@ -36,6 +36,7 @@ namespace bamstats
     boost::filesystem::path gtfFile;
     boost::filesystem::path bedFile;
     boost::filesystem::path bamFile;
+    boost::filesystem::path genome;
     boost::filesystem::path outfile;
   };
 
@@ -150,6 +151,7 @@ namespace bamstats
     
     // Load bam file
     samFile* samfile = sam_open(c.bamFile.string().c_str(), "r");
+    if ((samfile != NULL) && (!c.genome.empty())) hts_set_fai_filename(samfile, c.genome.string().c_str());
     hts_idx_t* idx = sam_index_load(samfile, c.bamFile.string().c_str());
     bam_hdr_t* hdr = sam_hdr_read(samfile);
 
@@ -189,7 +191,7 @@ namespace bamstats
       bam1_t* rec = bam_init1();
       int32_t lastAlignedPos = 0;
       std::set<std::size_t> lastAlignedPosReads;
-      while (sam_itr_next(samfile, iter, rec) >= 0) {
+      while (_samItrNext(samfile, iter, rec) >= 0) {
 	if (rec->core.flag & (BAM_FSECONDARY | BAM_FQCFAIL | BAM_FDUP | BAM_FSUPPLEMENTARY | BAM_FUNMAP)) continue;
 	if ((rec->core.flag & BAM_FPAIRED) && ((rec->core.flag & BAM_FMUNMAP) || (rec->core.tid != rec->core.mtid))) continue; 
 	if (rec->core.qual < c.minQual) continue; // Low quality pair
@@ -224,6 +226,7 @@ namespace bamstats
 	  } else if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) {
 	    for(std::size_t k = 0; k<bam_cigar_oplen(cigar[i]); ++k, ++sp, ++gp)
 	      if (featureBitMap[gp]) featurepos.push_back(gp);
+	  } else if (bam_cigar_op(cigar[i]) == BAM_CPAD) {
 	  } else {
 	    std::cerr << "Unknown Cigar options" << std::endl;
 	    return 1;
@@ -421,6 +424,7 @@ namespace bamstats
     boost::program_options::options_description generic("Generic options");
     generic.add_options()
       ("help,?", "show help message")
+      ("reference", boost::program_options::value<boost::filesystem::path>(&c.genome), "reference fasta file")
       ("map-qual,m", boost::program_options::value<uint16_t>(&c.minQual)->default_value(10), "min. mapping quality")
       ("stranded,s", boost::program_options::value<uint16_t>(&c.stranded)->default_value(0), "strand-specific counting (0: unstranded, 1: stranded, 2: reverse stranded)")
       ("normalize,n", boost::program_options::value<std::string>(&c.normalize)->default_value("raw"), "normalization [raw|fpkm|fpkm_uq]")
@@ -471,6 +475,17 @@ namespace bamstats
     if (vm.count("ambiguous")) c.ambiguous = true;
     else c.ambiguous = false;
 
+    // Check output file
+    if (!_outputWritable(c.outfile)) {
+      std::cerr << "Cannot write output file: " << c.outfile.string() << std::endl;
+      return 1;
+    }
+
+    // Check reference
+    if ((vm.count("reference")) && (!(boost::filesystem::exists(c.genome) && boost::filesystem::is_regular_file(c.genome) && boost::filesystem::file_size(c.genome)))) {
+      std::cerr << "Input reference file is missing: " << c.genome.string() << std::endl;
+      return 1;
+    }
     // Check bam file
     if (!(boost::filesystem::exists(c.bamFile) && boost::filesystem::is_regular_file(c.bamFile) && boost::filesystem::file_size(c.bamFile))) {
       std::cerr << "Alignment file is missing: " << c.bamFile.string() << std::endl;
@@ -503,6 +518,7 @@ namespace bamstats
       } else {
 	c.inputBamFormat = 0;
 	samFile* samfile = sam_open(c.bamFile.string().c_str(), "r");
+	if ((samfile != NULL) && (!c.genome.empty())) hts_set_fai_filename(samfile, c.genome.string().c_str());
 	if (samfile == NULL) {
 	  std::cerr << "Fail to open file " << c.bamFile.string() << std::endl;
 	  return 1;

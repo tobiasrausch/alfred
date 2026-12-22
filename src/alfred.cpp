@@ -164,9 +164,12 @@ int main(int argc, char **argv) {
     else if ((std::string(argv[1]) == "bcsplit")) {
       return bcsplit(argc-1,argv+1);
     }
-  } catch (const std::exception& e) {
+  } catch (const boost::program_options::error& e) {
     std::cerr << "Error: " << e.what() << std::endl;
     std::cerr << "Please check 'alfred " << std::string(argv[1]) << " --help'" << std::endl;
+    return 1;
+  } catch (const std::exception& e) {
+    std::cerr << "Error: " << e.what() << std::endl;
     return 1;
   }
   std::cerr << "Unrecognized command " << std::string(argv[1]) << std::endl;

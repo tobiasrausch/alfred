@@ -114,6 +114,7 @@ namespace bamstats {
 	    // Nothing
 	  } else if (bam_cigar_op(cigar[i]) == BAM_CREF_SKIP) {
 	    rp += bam_cigar_oplen(cigar[i]);
+	  } else if (bam_cigar_op(cigar[i]) == BAM_CPAD) {
 	  } else {
 	    std::cerr << "Unknown Cigar options" << std::endl;
 	    return false;
@@ -234,7 +235,7 @@ namespace bamstats {
       std::cout << "Primary alignments" << std::endl;
       hts_itr_t* iter = sam_itr_queryi(idx, refIndex, pos, pos+1);
       bam1_t* rec = bam_init1();
-      while (sam_itr_next(samfile, iter, rec) >= 0) {
+      while (_samItrNext(samfile, iter, rec) >= 0) {
 	if (rec->core.flag & (BAM_FQCFAIL | BAM_FDUP | BAM_FUNMAP)) continue;
 	if (rec->core.qual < c.minMapQual) continue;
 
@@ -285,7 +286,7 @@ namespace bamstats {
       int32_t regend = std::min((int32_t) pos + 100000, (int32_t) hdr->target_len[refIndex]);
       hts_itr_t* iter = sam_itr_queryi(idx, refIndex, regstart, regend);
       bam1_t* rec = bam_init1();
-      while (sam_itr_next(samfile, iter, rec) >= 0) {
+      while (_samItrNext(samfile, iter, rec) >= 0) {
 	if (rec->core.flag & (BAM_FQCFAIL | BAM_FDUP | BAM_FUNMAP)) continue;
 	if (rec->core.qual < c.minMapQual) continue;
 	unsigned seed = hash_string(bam_get_qname(rec));

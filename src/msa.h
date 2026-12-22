@@ -191,7 +191,7 @@ namespace bamstats {
     }
 
     // Minimum number of aligned sequences
-    int32_t covThreshold = (int32_t) std::ceil(c.fractionCalled * align.shape()[0]);
+    int32_t covThreshold = (int32_t) std::ceil((double) c.fractionCalled * (double) align.shape()[0] - 1e-4);
     TAIndex j = 0;
     std::vector<char> cons(align.shape()[1], '-');
     for(typename TCoverage::const_iterator itCov = cov.begin(); itCov != cov.end(); ++itCov, ++j) {

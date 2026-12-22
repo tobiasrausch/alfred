@@ -36,7 +36,7 @@ Yes, Alfred counts fragments (read pairs) and not individual reads.
 Many aligners trim primary alignments using soft-clips and only secondary and supplementary alignments use hard clips. For long reads you may want to evaluate secondary and supplementary alignments using the `-s` and `-u` command-line flags.
 
 ```bash
-alfred qc -su -r <genome.fa> <input.bam>
+alfred qc -su -r <genome.fa> -o qc.tsv.gz <input.bam>
 ```
 
 ## Calculation of InDel rates and sequencing error rate?

@@ -92,6 +92,7 @@ namespace bamstats
     uint64_t unassignedBases = 0;
     uint64_t ambiguousBases = 0;
     faidx_t* fai = fai_load(c.genome.string().c_str());
+    try {
     for (int refIndex = 0; refIndex<hdr->n_targets; ++refIndex) {
       std::string chrName(hdr->target_name[refIndex]);
 
@@ -117,7 +118,7 @@ namespace bamstats
       std::set<std::size_t> h2;
       hts_itr_t* iter = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
       bam1_t* rec = bam_init1();
-      while (sam_itr_next(samfile, iter, rec) >= 0) {
+      while (_samItrNext(samfile, iter, rec) >= 0) {
 	if (rec->core.flag & (BAM_FSECONDARY | BAM_FQCFAIL | BAM_FDUP | BAM_FSUPPLEMENTARY | BAM_FUNMAP)) continue;
 	if ((rec->core.qual < c.minMapQual) || (rec->core.tid<0)) continue;
 	if ((rec->core.flag & BAM_FPAIRED) && (rec->core.flag & BAM_FMUNMAP)) continue;
@@ -201,6 +202,7 @@ namespace bamstats
 		    }
 		  }
 		}
+	      } else if (bam_cigar_op(cigar[i]) == BAM_CPAD) {
 	      } else {
 		std::cerr << "Unknown Cigar options" << std::endl;
 		return 1;
@@ -233,7 +235,7 @@ namespace bamstats
       // Fetch all pairs
       hts_itr_t* itr = sam_itr_queryi(idx, refIndex, 0, hdr->target_len[refIndex]);
       bam1_t* r = bam_init1();
-      while (sam_itr_next(samfile, itr, r) >= 0) {
+      while (_samItrNext(samfile, itr, r) >= 0) {
 	int32_t slen = r->core.l_qseq;
 	bool h1Found = false;
 	bool h2Found = false;
@@ -306,6 +308,15 @@ namespace bamstats
       bam_destroy1(r);
       hts_itr_destroy(itr);
       if (seq != NULL) free(seq);
+    }
+    } catch (...) {
+      sam_close(h1bam);
+      boost::filesystem::remove(c.h1bam);
+      if (!c.interleaved) {
+	sam_close(h2bam);
+	boost::filesystem::remove(c.h2bam);
+      }
+      throw;
     }
     fai_destroy(fai);
     

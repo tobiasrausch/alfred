@@ -60,7 +60,7 @@ namespace bamstats {
 
     // Parse BAM
     bam1_t* rec = bam_init1();
-    while (sam_read1(samfile, hdr, rec) >= 0) {
+    while (_samRead1(samfile, hdr, rec) >= 0) {
       if (rec->core.flag & (BAM_FQCFAIL | BAM_FDUP | BAM_FSECONDARY | BAM_FSUPPLEMENTARY)) continue;
       int32_t refidx = 0;
       int32_t anchor = 0;

@@ -80,7 +80,7 @@ zgrep ^CM qc.tsv.gz | egrep "Mapped|chrM"
 Alternatively, one can use the [interactive GUI](https://www.gear-genomics.com/alfred) and upload the json file.
 
 ```bash
-alfred qc -r <hg19.fa> -b maps/hg19.promoter.bed.gz -j qc.json.gz -o qc.json.gz <atac.bam>
+alfred qc -r <hg19.fa> -b maps/hg19.promoter.bed.gz -j qc.json.gz -o qc.tsv.gz <atac.bam>
 ```
 
 ## BAM Feature Counting

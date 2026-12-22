@@ -11,6 +11,8 @@
 #include <boost/iostreams/device/file.hpp>
 #include <boost/math/distributions/binomial.hpp>
 
+#include <fstream>
+#include <stdexcept>
 #include <zlib.h>
 #include <htslib/hts.h>
 #include <htslib/bgzf.h>
@@ -26,6 +28,35 @@ namespace bamstats
   #ifndef COVTYPE
   #define COVTYPE uint16_t
   #endif
+
+  // htslib returns -1 at end-of-file and < -1 for truncated or undecodable input
+  inline int32_t
+  _samRead1(samFile* fp, bam_hdr_t* hdr, bam1_t* rec) {
+    int32_t ret = sam_read1(fp, hdr, rec);
+    if (ret < -1) throw std::runtime_error("Failed to read alignment record. Truncated or corrupt file, or missing/mismatching CRAM reference?");
+    return ret;
+  }
+
+  inline int32_t
+  _samItrNext(samFile* fp, hts_itr_t* itr, bam1_t* rec) {
+    int32_t ret = sam_itr_next(fp, itr, rec);
+    if (ret < -1) throw std::runtime_error("Failed to read alignment record. Truncated or corrupt file, or missing/mismatching CRAM reference?");
+    return ret;
+  }
+
+  inline bool
+  _outputWritable(boost::filesystem::path const& p) {
+    // Pipes, devices and symbolic links are left untouched
+    boost::system::error_code ec;
+    boost::filesystem::file_status lst = boost::filesystem::symlink_status(p, ec);
+    if ((boost::filesystem::exists(lst)) && (!boost::filesystem::is_regular_file(lst))) return (!boost::filesystem::is_directory(p, ec));
+    bool existed = boost::filesystem::exists(lst);
+    std::ofstream test(p.string().c_str(), std::ios_base::out | std::ios_base::app);
+    bool ok = test.is_open();
+    test.close();
+    if ((ok) && (!existed)) boost::filesystem::remove(p);
+    return ok;
+  }
 
   struct Interval {
     int32_t start;

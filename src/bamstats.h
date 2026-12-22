@@ -194,7 +194,7 @@ namespace bamstats
     char* seq = NULL;
     faidx_t* fai = fai_load(c.genome.string().c_str());
     bam1_t* rec = bam_init1();
-    while (sam_read1(samfile, hdr, rec) >= 0) {
+    while (_samRead1(samfile, hdr, rec) >= 0) {
       // New chromosome?
       if ((!(rec->core.flag & BAM_FUNMAP)) && (rec->core.tid != refIndex)) {
 	
@@ -223,6 +223,10 @@ namespace bamstats
 	int32_t seqlen = -1;
 	std::string tname(hdr->target_name[refIndex]);
 	seq = faidx_fetch_seq(fai, tname.c_str(), 0, hdr->target_len[refIndex], &seqlen);
+	if ((seq == NULL) || (seqlen != (int32_t) hdr->target_len[refIndex])) {
+	  std::cerr << "Failed to load reference sequence for " << tname << std::endl;
+	  return 1;
+	}
 
 	// Set N-mask
 	nrun.clear();

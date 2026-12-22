@@ -103,6 +103,7 @@ namespace bamstats {
 	std::cerr << "Fail to open file " << c.files[file_c].string() << std::endl;
 	return 1;
       }
+      hts_set_fai_filename(samfile, c.genome.string().c_str());
       hts_idx_t* idx = sam_index_load(samfile, c.files[file_c].string().c_str());
       if (idx == NULL) {
 	std::cerr << "Fail to open index for " << c.files[file_c].string() << std::endl;
