@@ -137,7 +137,7 @@ namespace bamstats
   template<typename TRgMapIterator>
   inline uint64_t
   _totalReadCount(TRgMapIterator const& itRg) {
-    return itRg->second.rc.qcfail + itRg->second.rc.dup + itRg->second.rc.unmap + itRg->second.rc.mapped1 + itRg->second.rc.mapped2;
+    return itRg->second.rc.total;
   }
 
   template<typename TRgMapIterator>

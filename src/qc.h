@@ -229,54 +229,17 @@ int qc(int argc, char **argv) {
       std::cerr << "Input region file in bed format is missing: " << c.regionFile.string() << std::endl;
       return 1;
     }
+    std::vector<BedRecord> bedrec;
+    if (!_readBedRecords(c.regionFile, bedrec)) return 1;
     std::string oldChr;
     faidx_t* fai = fai_load(c.genome.string().c_str());
-    if (is_gz(c.regionFile)) {
-      std::ifstream file(c.regionFile.string().c_str(), std::ios_base::in | std::ios_base::binary);
-      boost::iostreams::filtering_streambuf<boost::iostreams::input> dataIn;
-      dataIn.push(boost::iostreams::gzip_decompressor());
-      dataIn.push(file);
-      std::istream instream(&dataIn);
-      std::string intervalLine;
-      while(std::getline(instream, intervalLine)) {
-	typedef boost::tokenizer< boost::char_separator<char> > Tokenizer;
-	boost::char_separator<char> sep(" \t,;");
-	Tokenizer tokens(intervalLine, sep);
-	Tokenizer::iterator tokIter = tokens.begin();
-	if (tokIter!=tokens.end()) {
-	  std::string chrName=*tokIter++;
-	  if (chrName.compare(oldChr) != 0) {
-	    oldChr = chrName;
-	    if (!faidx_has_seq(fai, chrName.c_str())) {
-	      std::cerr << "Chromosome from bed file " << chrName << " is NOT present in your reference file " << c.genome.string() << std::endl;
-	      return 1;
-	    }
-	  }
+    for(uint32_t i = 0; i < bedrec.size(); ++i) {
+      if (bedrec[i].chr.compare(oldChr) != 0) {
+	oldChr = bedrec[i].chr;
+	if (!faidx_has_seq(fai, oldChr.c_str())) {
+	  std::cerr << "Chromosome from bed file " << oldChr << " is NOT present in your reference file " << c.genome.string() << std::endl;
+	  return 1;
 	}
-      }
-      dataIn.pop();
-    } else {
-      std::ifstream interval_file(c.regionFile.string().c_str(), std::ifstream::in);
-      if (interval_file.is_open()) {
-	while (interval_file.good()) {
-	  std::string intervalLine;
-	  getline(interval_file, intervalLine);
-	  typedef boost::tokenizer< boost::char_separator<char> > Tokenizer;
-	  boost::char_separator<char> sep(" \t,;");
-	  Tokenizer tokens(intervalLine, sep);
-	  Tokenizer::iterator tokIter = tokens.begin();
-	  if (tokIter!=tokens.end()) {
-	    std::string chrName=*tokIter++;
-	    if (chrName.compare(oldChr) != 0) {
-	      oldChr = chrName;
-	      if (!faidx_has_seq(fai, chrName.c_str())) {
-		std::cerr << "Chromosome from bed file " << chrName << " is NOT present in your reference file " << c.genome.string() << std::endl;
-		return 1;
-	      }
-	    }
-	  }
-	}
-	interval_file.close();
       }
     }
     fai_destroy(fai);

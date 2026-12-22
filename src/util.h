@@ -2,6 +2,8 @@
 #define UTIL_H
 
 #include <boost/filesystem.hpp>
+#include <boost/lexical_cast.hpp>
+#include <boost/tokenizer.hpp>
 #include <boost/algorithm/string.hpp>
 #include <boost/algorithm/string.hpp>
 #include <boost/iostreams/filtering_streambuf.hpp>
@@ -42,6 +44,61 @@ namespace bamstats
     int32_t ret = sam_itr_next(fp, itr, rec);
     if (ret < -1) throw std::runtime_error("Failed to read alignment record. Truncated or corrupt file, or missing/mismatching CRAM reference?");
     return ret;
+  }
+
+  struct BedRecord {
+    std::string chr;
+    int32_t start;
+    int32_t end;
+
+    BedRecord(std::string const& c, int32_t const s, int32_t const e) : chr(c), start(s), end(e) {}
+  };
+
+  // Read BED
+  inline bool
+  _readBedRecords(boost::filesystem::path const& p, std::vector<BedRecord>& bedrec) {
+    std::ifstream file(p.string().c_str(), std::ios_base::in | std::ios_base::binary);
+    if (!file.is_open()) {
+      std::cerr << "Cannot open BED file: " << p.string() << std::endl;
+      return false;
+    }
+    unsigned char magic[2] = {0, 0};
+    file.read((char*) magic, 2);
+    bool gz = ((file.gcount() == 2) && (magic[0] == 0x1f) && (magic[1] == 0x8b));
+    file.clear();
+    file.seekg(0, std::ios_base::beg);
+    boost::iostreams::filtering_streambuf<boost::iostreams::input> dataIn;
+    if (gz) dataIn.push(boost::iostreams::gzip_decompressor());
+    dataIn.push(file);
+    std::istream instream(&dataIn);
+    std::string line;
+    uint32_t lineno = 0;
+    while(std::getline(instream, line)) {
+      ++lineno;
+      typedef boost::tokenizer< boost::char_separator<char> > Tokenizer;
+      boost::char_separator<char> sep(" \t,;\r");
+      Tokenizer tokens(line, sep);
+      std::vector<std::string> fields(tokens.begin(), tokens.end());
+      if (fields.empty()) continue;
+      if ((fields[0][0] == '#') || (fields[0] == "track") || (fields[0] == "browser")) continue;
+      int32_t start = 0;
+      int32_t end = 0;
+      bool valid = (fields.size() >= 3);
+      if (valid) {
+	try {
+	  start = boost::lexical_cast<int32_t>(fields[1]);
+	  end = boost::lexical_cast<int32_t>(fields[2]);
+	} catch (const boost::bad_lexical_cast&) {
+	  valid = false;
+	}
+      }
+      if ((!valid) || (start < 0) || (end < start)) {
+	std::cerr << "Invalid BED record in " << p.string() << " (line " << lineno << "): " << line << std::endl;
+	return false;
+      }
+      bedrec.push_back(BedRecord(fields[0], start, end));
+    }
+    return true;
   }
 
   inline bool

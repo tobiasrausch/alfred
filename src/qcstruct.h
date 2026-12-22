@@ -110,6 +110,7 @@ namespace bamstats
     int64_t mapped2;
     int64_t haplotagged;
     int64_t mitagged;
+    int64_t total;
     TMappedChr mappedchr;
     TLenRead12 lRc;
     TLenRead12 nCount;
@@ -122,7 +123,7 @@ namespace bamstats
     TBitSet umi;
     TGenomicBlockRange brange;
 
-    explicit ReadCounts(uint32_t const n_targets) : maxReadLength(std::numeric_limits<TMaxReadLength>::max()), maxUMI(10000000), secondary(0), qcfail(0), dup(0), supplementary(0), unmap(0), forward(0), reverse(0), spliced(0), mapped1(0), mapped2(0), haplotagged(0), mitagged(0) {
+    explicit ReadCounts(uint32_t const n_targets) : maxReadLength(std::numeric_limits<TMaxReadLength>::max()), maxUMI(10000000), secondary(0), qcfail(0), dup(0), supplementary(0), unmap(0), forward(0), reverse(0), spliced(0), mapped1(0), mapped2(0), haplotagged(0), mitagged(0), total(0) {
       mappedchr.resize(n_targets, 0);
       lRc.resize(2, TLengthReadCount());
       bqCount.resize(2, TBaseQualitySum());

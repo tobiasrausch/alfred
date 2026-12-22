@@ -29,22 +29,32 @@ namespace bamstats
   _summarizeBedCoverage(TChromosomeRegions const& chrRegions, TBpCoverage const& cov, int32_t refIndex, std::string const& rg, TBedCounts& be) {
     typename BedCounts::TRgBpMap::iterator itChr = be.gCov[refIndex].find(rg);
     typename BedCounts::TOnTargetMap::iterator itOT = be.onTarget.find(rg);
+    static bool saturated = false;
+    typename TBpCoverage::value_type const maxCov = std::numeric_limits<typename TBpCoverage::value_type>::max();
     for(int32_t s = 0; s < (int32_t) itOT->second.size(); ++s) {
       // Avoid over-counting
       typedef boost::dynamic_bitset<> TBitSet;
       TBitSet used(cov.size());
       for(uint32_t i = 0; i<chrRegions.size(); ++i) {
-	int64_t avgCov = 0;
+	int64_t otCov = 0;
 	int32_t rStart = std::max(0, chrRegions[i].start - s * be.stepsize);
 	int32_t rEnd = std::min((int32_t) cov.size(), chrRegions[i].end + s * be.stepsize);
 	for(int32_t k = rStart; k < rEnd; ++k) {
 	  if (!used[k]) {
-	    avgCov += cov[k];
+	    otCov += cov[k];
 	    used[k] = 1;
 	  }
 	}
-	itOT->second[s] += avgCov;
+	itOT->second[s] += otCov;
 	if (s == 0) {
+	  int64_t avgCov = 0;
+	  for(int32_t k = rStart; k < rEnd; ++k) {
+	    avgCov += cov[k];
+	    if ((!saturated) && (cov[k] == maxCov)) {
+	      saturated = true;
+	      std::cerr << "Warning: Coverage reached the maximum of " << (uint64_t) maxCov << "x in target regions." << std::endl;
+	    }
+	  }
 	  if (chrRegions[i].start < chrRegions[i].end) itChr->second[i] = (typename BedCounts::TAvgCov) ( (double) avgCov / (double) (chrRegions[i].end - chrRegions[i].start));
 	  else itChr->second[i] = (typename BedCounts::TAvgCov) (0);
 	}
@@ -65,55 +75,16 @@ namespace bamstats
 
     // Parse regions from BED file or create one region per chromosome
     if (c.hasRegionFile) {
-      if (is_gz(c.regionFile)) {
-	std::ifstream file(c.regionFile.string().c_str(), std::ios_base::in | std::ios_base::binary);
-	boost::iostreams::filtering_streambuf<boost::iostreams::input> dataIn;
-	dataIn.push(boost::iostreams::gzip_decompressor());
-	dataIn.push(file);
-	std::istream instream(&dataIn);
-	std::string line;
-	while(std::getline(instream, line)) {
-	  typedef boost::tokenizer< boost::char_separator<char> > Tokenizer;
-	  boost::char_separator<char> sep(" \t,;");
-	  Tokenizer tokens(line, sep);
-	  Tokenizer::iterator tokIter = tokens.begin();
-	  std::string chrName = *tokIter++;
-	  // Map chromosome names to the bam header chromosome IDs
-	  int32_t chrid = bam_name2id(hdr, chrName.c_str());
-	  // Valid ID?
-	  if (chrid >= 0) {
-	    if (tokIter!=tokens.end()) {
-	      int32_t start = boost::lexical_cast<int32_t>(*tokIter++);
-	      int32_t end = boost::lexical_cast<int32_t>(*tokIter++);
-	      rf.gRegions[chrid].push_back(Interval(start, end));
-	    }
-	  }
-	}
-	dataIn.pop();
-      } else {
-	// Parse regions from BED file
-	std::ifstream bedFile(c.regionFile.string().c_str(), std::ifstream::in);
-	if (bedFile.is_open()) {
-	  while (bedFile.good()) {
-	    std::string line;
-	    getline(bedFile, line);
-	    typedef boost::tokenizer< boost::char_separator<char> > Tokenizer;
-	    boost::char_separator<char> sep(" \t,;");
-	    Tokenizer tokens(line, sep);
-	    Tokenizer::iterator tokIter = tokens.begin();
-	    std::string chrName = *tokIter++;
-	    // Map chromosome names to the bam header chromosome IDs
-	    int32_t chrid = bam_name2id(hdr, chrName.c_str());
-	    // Valid ID?
-	    if (chrid >= 0) {
-	      if (tokIter!=tokens.end()) {
-		int32_t start = boost::lexical_cast<int32_t>(*tokIter++);
-		int32_t end = boost::lexical_cast<int32_t>(*tokIter++);
-		rf.gRegions[chrid].push_back(Interval(start, end));
-	      }
-	    }
-	  }
-	  bedFile.close();
+      std::vector<BedRecord> bedrec;
+      if (!_readBedRecords(c.regionFile, bedrec)) return 1;
+      for(uint32_t i = 0; i < bedrec.size(); ++i) {
+	// Map chromosome names to the bam header chromosome IDs
+	int32_t chrid = bam_name2id(hdr, bedrec[i].chr.c_str());
+	if (chrid >= 0) {
+	  // Clip regions at the chromosome end
+	  int32_t start = std::min(bedrec[i].start, (int32_t) hdr->target_len[chrid]);
+	  int32_t end = std::min(bedrec[i].end, (int32_t) hdr->target_len[chrid]);
+	  rf.gRegions[chrid].push_back(Interval(start, end));
 	}
       }
 
@@ -315,70 +286,69 @@ namespace bamstats
 	continue;
       }
 
-      // Paired counts
-      if (rec->core.flag & BAM_FPAIRED) {
+      // Secondary and supplementary alignments are additional records of a read
+      bool primary = (!(rec->core.flag & (BAM_FSECONDARY | BAM_FSUPPLEMENTARY)));
+
+      // Paired counts, primary alignments only
+      if ((primary) && (rec->core.flag & BAM_FPAIRED)) {
 	++itRg->second.pc.paired;
 	if (!((rec->core.flag & BAM_FUNMAP) || (rec->core.flag & BAM_FMUNMAP))) {
 	  ++itRg->second.pc.mapped;
 	  if (rec->core.tid == rec->core.mtid) {
 	    ++itRg->second.pc.mappedSameChr;
 	    if (rec->core.flag & BAM_FPROPER_PAIR) ++itRg->second.pc.mappedProper;
-	  }
-	  if (rec->core.pos > rec->core.mpos) {
-	    ++itRg->second.pc.totalISizeCount;
-	    int32_t outerISize = rec->core.pos - rec->core.mpos + alignmentLength(rec);
-	    switch(layout(rec)) {
-	    case 0:
-	      ++itRg->second.pc.orient[0];
-	      if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.fPlus[outerISize];
-	      else ++itRg->second.pc.fPlus[itRg->second.pc.maxInsertSize];
-	      break;
-	    case 1:
-	      ++itRg->second.pc.orient[1];
-	      if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.fMinus[outerISize];
-	      else ++itRg->second.pc.fMinus[itRg->second.pc.maxInsertSize];
-	      break;
-	    case 2:
-	      ++itRg->second.pc.orient[2];
-	      if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.rPlus[outerISize];
-	      else ++itRg->second.pc.rPlus[itRg->second.pc.maxInsertSize];
-	      break;
-	    case 3:
-	      ++itRg->second.pc.orient[3];
-	      if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.rMinus[outerISize];
-	      else ++itRg->second.pc.rMinus[itRg->second.pc.maxInsertSize];
-	      break;
-	    default:
-	      break;
+	    // Each pair once
+	    if ((!(rec->core.flag & (BAM_FQCFAIL | BAM_FDUP))) && ((rec->core.pos > rec->core.mpos) || ((rec->core.pos == rec->core.mpos) && (rec->core.flag & BAM_FREAD2)))) {
+	      ++itRg->second.pc.totalISizeCount;
+	      int32_t outerISize = rec->core.pos - rec->core.mpos + alignmentLength(rec);
+	      int32_t lay = layout(rec);
+	      if ((rec->core.pos == rec->core.mpos) && (lay == 3)) lay = 2; // Opposite strands, identical start
+	      switch(lay) {
+	      case 0:
+		++itRg->second.pc.orient[0];
+		if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.fPlus[outerISize];
+		else ++itRg->second.pc.fPlus[itRg->second.pc.maxInsertSize];
+		break;
+	      case 1:
+		++itRg->second.pc.orient[1];
+		if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.fMinus[outerISize];
+		else ++itRg->second.pc.fMinus[itRg->second.pc.maxInsertSize];
+		break;
+	      case 2:
+		++itRg->second.pc.orient[2];
+		if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.rPlus[outerISize];
+		else ++itRg->second.pc.rPlus[itRg->second.pc.maxInsertSize];
+		break;
+	      case 3:
+		++itRg->second.pc.orient[3];
+		if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.rMinus[outerISize];
+		else ++itRg->second.pc.rMinus[itRg->second.pc.maxInsertSize];
+		break;
+	      default:
+		break;
+	      }
 	    }
 	  }
 	}
       }
 
       // Read counts
-      bool chrCounted = false;
-      if (rec->core.flag & (BAM_FSECONDARY | BAM_FQCFAIL | BAM_FDUP | BAM_FSUPPLEMENTARY | BAM_FUNMAP)) {
-	if (rec->core.flag & BAM_FSECONDARY) ++itRg->second.rc.secondary;
+      if (rec->core.flag & BAM_FSECONDARY) ++itRg->second.rc.secondary;
+      if (rec->core.flag & BAM_FSUPPLEMENTARY) ++itRg->second.rc.supplementary;
+      if (primary) {
+	++itRg->second.rc.total;
 	if (rec->core.flag & BAM_FQCFAIL) ++itRg->second.rc.qcfail;
 	if (rec->core.flag & BAM_FDUP) ++itRg->second.rc.dup;
-	if (rec->core.flag & BAM_FSUPPLEMENTARY) ++itRg->second.rc.supplementary;
-	if (rec->core.flag & BAM_FUNMAP) {
-	  ++itRg->second.rc.unmap;
-	} else {
-	  ++itRg->second.rc.mappedchr[refIndex];
-	  chrCounted = true;
-	}
-	if (rec->core.flag & BAM_FSECONDARY) {
-	  if (!c.secondary) continue;
-	  // Evaluate secondary alignments
-	  // Sequence and quality strings might be '*' for secondary alignments
-	} else if (rec->core.flag & BAM_FSUPPLEMENTARY) {
-	  if (!c.supplementary) continue;
-	  // Evaluate supplementary alignments
-	} else continue;
+	if (rec->core.flag & BAM_FUNMAP) ++itRg->second.rc.unmap;
       }
+      if (!(rec->core.flag & BAM_FUNMAP)) ++itRg->second.rc.mappedchr[refIndex];
+
+      // Only evaluate mapped, non-duplicate records that passed QC
+      if (rec->core.flag & (BAM_FUNMAP | BAM_FQCFAIL | BAM_FDUP)) continue;
+      if ((rec->core.flag & BAM_FSECONDARY) && (!c.secondary)) continue;
+      if ((rec->core.flag & BAM_FSUPPLEMENTARY) && (!c.supplementary)) continue;
+      if (!primary) ++itRg->second.rc.total;
       ++itRg->second.qc.qcount[(int32_t) rec->core.qual];
-      if (!chrCounted) ++itRg->second.rc.mappedchr[refIndex];
       if (rec->core.flag & BAM_FREAD2) ++itRg->second.rc.mapped2;
       else ++itRg->second.rc.mapped1;
       if (rec->core.flag & BAM_FREVERSE) ++itRg->second.rc.reverse;
