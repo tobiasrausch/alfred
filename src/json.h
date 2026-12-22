@@ -31,6 +31,8 @@ namespace bamstats
     meta["regionFile"] = c.regionFile.string();
     meta["jsonout"] = c.jsonout.string();
     meta["outfile"] = c.outfile.string();
+    meta["multiqcout"] = c.multiqcout.string();
+    meta["threads"] = c.threads;
     meta["genome"] = c.genome.string();
     meta["bamFile"] = c.bamFile.string();
     meta["sampleName"] = c.sampleName;
@@ -56,152 +58,19 @@ namespace bamstats
       j["title"] = "Summary Statistics";
       j["type"] = "table";
       
-      // Columns
-      j["data"]["columns"] = {"Sample", "Library", "#QCFail", "QCFailFraction", "#DuplicateMarked", "DuplicateFraction", "#Unmapped", "UnmappedFraction", "#Mapped", "MappedFraction", "#MappedRead1", "#MappedRead2", "RatioMapped2vsMapped1", "#MappedForward", "MappedForwardFraction", "#MappedReverse", "MappedReverseFraction", "#SecondaryAlignments", "SecondaryAlignmentFraction", "#SupplementaryAlignments", "SupplementaryAlignmentFraction", "#SplicedAlignments", "SplicedAlignmentFraction", "#Pairs", "#MappedPairs", "MappedPairsFraction", "#MappedSameChr", "MappedSameChrFraction", "#MappedProperPair", "MappedProperFraction", "#ReferenceBp", "#ReferenceNs", "#AlignedBases", "#MatchedBases", "MatchRate", "#MismatchedBases", "MismatchRate", "#DeletionsCigarD", "DeletionRate", "HomopolymerContextDel", "#InsertionsCigarI", "InsertionRate", "HomopolymerContextIns", "#SoftClipped", "SoftClipRate", "#HardClipped", "HardClipRate", "ErrorRate", "MedianReadLength", "DefaultLibraryLayout", "MedianInsertSize", "MedianCoverage", "SDCoverage", "CoveredBp", "FractionCovered", "BpCov1ToCovNRatio", "BpCov1ToCov2Ratio", "MedianMAPQ"};
-      if (c.hasRegionFile) j["data"]["columns"].insert(j["data"]["columns"].end(), {"#TotalBedBp", "#AlignedBasesInBed", "FractionInBed", "EnrichmentOverBed"});
-      if (c.isMitagged) j["data"]["columns"].insert(j["data"]["columns"].end(), {"#MItagged", "FractionMItagged", "#UMIs"});
-      if (c.isHaplotagged) j["data"]["columns"].insert(j["data"]["columns"].end(), {"#HaploTagged", "FractionHaploTagged", "#PhasedBlocks", "N50PhasedBlockLength"});
-
-      // Rows
+      // Columns and rows
+      j["data"]["columns"] = nlohmann::json::array();
       j["data"]["rows"] = nlohmann::json::array();
       for(typename TRGMap::const_iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) {
-	uint64_t totalReadCount = _totalReadCount(itRg);
-	uint64_t mappedCount = itRg->second.rc.mapped1 + itRg->second.rc.mapped2;
-	
+	SummaryRow sr;
+	_summaryRow(c, be, rf, itRg, sr);
+	if (j["data"]["columns"].empty()) j["data"]["columns"] = sr.columns;
 	nlohmann::json row = nlohmann::json::array();
-	row.push_back(c.sampleName);
-	row.push_back(itRg->first);
-	row.push_back(itRg->second.rc.qcfail);
-	if (totalReadCount > 0) row.push_back(itRg->second.rc.qcfail / (double) totalReadCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.dup);
-	if (totalReadCount > 0) row.push_back((double) itRg->second.rc.dup / (double) totalReadCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.unmap);
-	if (totalReadCount > 0) row.push_back((double) itRg->second.rc.unmap / (double) totalReadCount);
-	else row.push_back(nullptr);
-	row.push_back(mappedCount);
-	if (totalReadCount > 0) row.push_back((double) mappedCount / (double) totalReadCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.mapped1);
-	row.push_back(itRg->second.rc.mapped2);
-	if (itRg->second.rc.mapped1 > 0) row.push_back((double) itRg->second.rc.mapped2 / (double) itRg->second.rc.mapped1);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.forward);
-	if (mappedCount > 0) row.push_back((double) itRg->second.rc.forward / (double) mappedCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.reverse);
-	if (mappedCount > 0) row.push_back((double) itRg->second.rc.reverse / (double) mappedCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.secondary);
-	if (mappedCount > 0) row.push_back((double) itRg->second.rc.secondary / (double) mappedCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.supplementary);
-	if (mappedCount > 0) row.push_back((double) itRg->second.rc.supplementary / (double) mappedCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.rc.spliced);
-	if (mappedCount > 0) row.push_back((double) itRg->second.rc.spliced / (double) mappedCount);
-	else row.push_back(nullptr);
-
-	// Paired counts
-	int64_t paired = itRg->second.pc.paired / 2;
-	int64_t mapped = itRg->second.pc.mapped / 2;
-	int64_t mappedSameChr = itRg->second.pc.mappedSameChr / 2;
-	int64_t mappedProper = itRg->second.pc.mappedProper / 2;
-	row.push_back(paired);
-	row.push_back(mapped);
-	if (paired > 0) row.push_back((double) mapped / (double) paired);
-	else row.push_back(nullptr);
-	row.push_back(mappedSameChr);
-	if (paired > 0) row.push_back((double) mappedSameChr / (double) paired);
-	else row.push_back(nullptr);
-	row.push_back(mappedProper);
-	if (paired > 0) row.push_back((double) mappedProper / (double) paired);
-	else row.push_back(nullptr);
-	
-	// Homopolymer Context of InDels
-	double insFrac = _homopolymerIndel(itRg->second.bc.insHomACGTN);
-	double delFrac = _homopolymerIndel(itRg->second.bc.delHomACGTN);
-
-	// Error rates
-	uint64_t alignedbases = itRg->second.bc.matchCount + itRg->second.bc.mismatchCount + itRg->second.bc.delCount + itRg->second.bc.insCount;
-	row.push_back(rf.referencebp);
-	row.push_back(rf.ncount);
-	row.push_back(alignedbases);
-	row.push_back(itRg->second.bc.matchCount);
-	if (alignedbases > 0) row.push_back((double) itRg->second.bc.matchCount / (double) alignedbases);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.bc.mismatchCount);
-	if (alignedbases > 0) row.push_back((double) itRg->second.bc.mismatchCount / (double) alignedbases);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.bc.delCount);
-	if (alignedbases > 0) row.push_back((double) itRg->second.bc.delCount / (double) alignedbases);
-	else row.push_back(nullptr);
-	row.push_back(delFrac);
-	row.push_back(itRg->second.bc.insCount);
-	if (alignedbases > 0) row.push_back((double) itRg->second.bc.insCount / (double) alignedbases);
-	else row.push_back(nullptr);
-	row.push_back(insFrac);
-	row.push_back(itRg->second.bc.softClipCount);
-	if (alignedbases > 0) row.push_back((double) itRg->second.bc.softClipCount / (double) mappedCount);
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.bc.hardClipCount);
-	if (alignedbases > 0) row.push_back((double) itRg->second.bc.hardClipCount / (double) mappedCount);
-	else row.push_back(nullptr);
-	if (alignedbases > 0) row.push_back((double) (itRg->second.bc.mismatchCount + itRg->second.bc.delCount + itRg->second.bc.insCount) / (double) alignedbases);
-	else row.push_back(nullptr);
-	
-	// Median coverage, read length, standardized SD of genomic coverage, ...
-	int32_t deflayout = _defLayout(itRg);
-	if (itRg->second.pc.paired) {
-	  std::string rlstr = boost::lexical_cast<std::string>(medianFromHistogram(itRg->second.rc.lRc[0])) + ":" + boost::lexical_cast<std::string>(medianFromHistogram(itRg->second.rc.lRc[1]));
-	  row.push_back(rlstr);
-	  row.push_back(_defLayoutToString(deflayout));
-	  row.push_back(_medISize(itRg, deflayout));
-	} else {
-	  row.push_back(medianFromHistogram(itRg->second.rc.lRc[0]));
-	  row.push_back(nullptr);
-	  row.push_back(nullptr);
-	}
-	if (c.meanCoverage) row.push_back(meanFromHistogram(itRg->second.bc.bpWithCoverage));
-	else row.push_back(medianFromHistogram(itRg->second.bc.bpWithCoverage));
-	if (mappedCount > 0) row.push_back((double) (1000.0 * sdFromHistogram(itRg->second.bc.bpWithCoverage) / std::sqrt((double) mappedCount)));
-	else row.push_back(nullptr);
-	row.push_back(itRg->second.bc.nd);
-	if ((rf.referencebp - rf.ncount) > 0) row.push_back((double) itRg->second.bc.nd / (double) (rf.referencebp - rf.ncount));
-	else row.push_back(nullptr);
-	if (itRg->second.bc.nd > 0) row.push_back((double) itRg->second.bc.n1 / (double) itRg->second.bc.nd);
-	else row.push_back(nullptr);
-	if (itRg->second.bc.n2 > 0) row.push_back((double) itRg->second.bc.n1 / (double) itRg->second.bc.n2);
-	else row.push_back(nullptr);
-	row.push_back(medianFromHistogram(itRg->second.qc.qcount));
-	
-	// Bed metrics
-	if (c.hasRegionFile) {
-	  uint64_t nonN = rf.referencebp - rf.ncount;
-	  typename BedCounts::TOnTargetMap::const_iterator itOT = be.onTarget.find(itRg->first);
-	  uint64_t alignedBedBases = itOT->second[0];
-	  double fractioninbed = (double) alignedBedBases / (double) alignedbases;
-	  double bedfraction = ((double) rf.totalBedSize / (double) nonN);
-	  row.push_back(rf.totalBedSize);
-	  row.push_back(alignedBedBases);
-	  if (alignedbases > 0) row.push_back((double) alignedBedBases / (double) alignedbases);
+	for(uint32_t i = 0; i < sr.values.size(); ++i) {
+	  if (sr.values[i].type == SUM_INT) row.push_back(sr.values[i].i);
+	  else if (sr.values[i].type == SUM_DBL) row.push_back(sr.values[i].d);
+	  else if (sr.values[i].type == SUM_STR) row.push_back(sr.values[i].s);
 	  else row.push_back(nullptr);
-	  if (bedfraction > 0) row.push_back(fractioninbed / bedfraction);
-	  else row.push_back(nullptr);
-	}
-	if (c.isMitagged) {
-	  row.push_back(itRg->second.rc.mitagged);
-	  if (totalReadCount > 0) row.push_back((double) itRg->second.rc.mitagged / (double) totalReadCount);
-	  else row.push_back(nullptr);
-	  row.push_back(itRg->second.rc.umi.count() + itRg->second.rc.umiHash.size());
-	}
-	if (c.isHaplotagged) {
-	  row.push_back(itRg->second.rc.haplotagged);
-	  if (totalReadCount > 0) row.push_back((double) itRg->second.rc.haplotagged / (double) totalReadCount);
-	  else row.push_back(nullptr);
-	  row.push_back(phasedBlocks(itRg->second.rc.brange));
-	  row.push_back(n50PhasedBlockLength(itRg->second.rc.brange));
 	}
 	j["data"]["rows"].push_back(row);
       }
@@ -390,7 +259,10 @@ namespace bamstats
 	
       // Read-length
       {
-	float lastFrac1 = _lastPercentage(itRg->second.rc.lRc[0], itRg->second.rc.maxReadLength);
+	std::vector<uint64_t> rl1;
+	uint32_t rlBin = _readLengthHistogram(itRg->second.rc, itRg->second.pc.paired, rl1);
+	uint32_t lastValidRL1 = (rlBin == 1) ? _lastNonZeroIdx(rl1, itRg->second.rc.maxReadLength) : _lastNonZeroIdx(rl1);
+	float lastFrac1 = (rlBin == 1) ? _lastPercentage(itRg->second.rc.lRc[0], itRg->second.rc.maxReadLength) : 0;
 	float lastFrac2 = _lastPercentage(itRg->second.rc.lRc[1], itRg->second.rc.maxReadLength);
 	nlohmann::json j;
 	j["id"] = "readLength";
@@ -411,8 +283,7 @@ namespace bamstats
 	{
 	  nlohmann::json axisX;
 	  nlohmann::json valx = nlohmann::json::array();
-	  uint32_t lastValidRL = _lastNonZeroIdx(itRg->second.rc.lRc[0], itRg->second.rc.maxReadLength);
-	  for(uint32_t i = 0; i <= lastValidRL; ++i) valx.push_back(i);
+	  for(uint32_t i = 0; i <= lastValidRL1; ++i) valx.push_back(i * rlBin);
 	  axisX["values"] = valx;
 	  j["x"]["data"].push_back(axisX);
 	}
@@ -429,8 +300,7 @@ namespace bamstats
 	{
 	  nlohmann::json axisY;
 	  nlohmann::json valy = nlohmann::json::array();
-	  uint32_t lastValidRL = _lastNonZeroIdx(itRg->second.rc.lRc[0], itRg->second.rc.maxReadLength);
-	  for(uint32_t i = 0; i <= lastValidRL; ++i) valy.push_back(itRg->second.rc.lRc[0][i]);
+	  for(uint32_t i = 0; i <= lastValidRL1; ++i) valy.push_back(rl1[i]);
 	  axisY["values"] = valy;
 	  if (itRg->second.pc.paired) axisY["title"] = "Read1";
 	  j["y"]["data"].push_back(axisY);
@@ -535,6 +405,36 @@ namespace bamstats
 	j["y"]["axis"]["title"] = "Count";
 	j["type"] = "bar";
 	j["options"]["layout"] = "group";
+	rg["metrics"].push_back(j);
+      }
+
+      // Read identity and mean read quality of primary alignments
+      for(uint32_t metric = 0; metric < 2; ++metric) {
+	std::vector<uint32_t> const& hist = (metric == 0) ? itRg->second.rc.readIdentity : itRg->second.rc.readQuality;
+	if (!_sumHistogram(hist, 0)) continue;
+	uint32_t firstBin = 0;
+	while ((firstBin < hist.size()) && (!hist[firstBin])) ++firstBin;
+	uint32_t lastBin = _lastNonZeroIdx(hist);
+	nlohmann::json j;
+	j["id"] = (metric == 0) ? "readIdentity" : "readQuality";
+	j["title"] = (metric == 0) ? "Read identity distribution" : "Mean read quality distribution";
+	j["x"]["data"] = nlohmann::json::array();
+	j["x"]["axis"]["title"] = (metric == 0) ? "Gap-compressed identity" : "Mean read quality";
+	nlohmann::json axisX;
+	nlohmann::json valx = nlohmann::json::array();
+	nlohmann::json axisY;
+	nlohmann::json valy = nlohmann::json::array();
+	for(uint32_t i = firstBin; i <= lastBin; ++i) {
+	  valx.push_back((metric == 0) ? ((double) i / 10000.0) : ((double) i / 10.0));
+	  valy.push_back(hist[i]);
+	}
+	axisX["values"] = valx;
+	j["x"]["data"].push_back(axisX);
+	j["y"]["data"] = nlohmann::json::array();
+	axisY["values"] = valy;
+	j["y"]["data"].push_back(axisY);
+	j["y"]["axis"]["title"] = "Count";
+	j["type"] = "line";
 	rg["metrics"].push_back(j);
       }
 

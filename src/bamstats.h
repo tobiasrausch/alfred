@@ -26,7 +26,7 @@ namespace bamstats
 
   template<typename TChromosomeRegions, typename TBpCoverage, typename TBedCounts>
   inline void
-  _summarizeBedCoverage(TChromosomeRegions const& chrRegions, TBpCoverage const& cov, int32_t refIndex, std::string const& rg, TBedCounts& be) {
+  _summarizeBedCoverage(TChromosomeRegions const& chrRegions, TBpCoverage const& cov, int32_t refIndex, std::string const& rg, TBedCounts& be, std::vector<uint64_t>& targetBpWithCoverage) {
     typename BedCounts::TRgBpMap::iterator itChr = be.gCov[refIndex].find(rg);
     typename BedCounts::TOnTargetMap::iterator itOT = be.onTarget.find(rg);
     static bool saturated = false;
@@ -43,6 +43,10 @@ namespace bamstats
 	  if (!used[k]) {
 	    otCov += cov[k];
 	    used[k] = 1;
+	    if (s == 0) {
+	      if (cov[k] >= targetBpWithCoverage.size()) targetBpWithCoverage.resize((std::size_t) cov[k] + 1, 0);
+	      ++targetBpWithCoverage[cov[k]];
+	    }
 	  }
 	}
 	itOT->second[s] += otCov;
@@ -68,6 +72,7 @@ namespace bamstats
     // Load bam file
     samFile* samfile = sam_open(c.bamFile.string().c_str(), "r");
     hts_set_fai_filename(samfile, c.genome.string().c_str());
+    if ((c.threads > 1) && (hts_set_threads(samfile, c.threads) != 0)) std::cerr << "Warning: Could not start " << c.threads << " decompression threads." << std::endl;
     bam_hdr_t* hdr = sam_hdr_read(samfile);
 
     // Collect reference features
@@ -94,7 +99,8 @@ namespace bamstats
 	TBitSet bedcovered(hdr->target_len[refIndex]);
 	for(uint32_t i = 0; i < rf.gRegions[refIndex].size(); ++i)
 	  for(int32_t k = rf.gRegions[refIndex][i].start; (k < rf.gRegions[refIndex][i].end) && (k < (int32_t) hdr->target_len[refIndex]); ++k) bedcovered[k] = 1;
-	rf.totalBedSize += bedcovered.count();
+	rf.chrBedSize[refIndex] = bedcovered.count();
+	rf.totalBedSize += rf.chrBedSize[refIndex];
       }
     }
     
@@ -182,7 +188,8 @@ namespace bamstats
       gcref.resize(hdr->target_len[refIndex], false);
       rf.referencebp += hdr->target_len[refIndex];
       for(uint32_t i = 0; i < hdr->target_len[refIndex]; ++i) {
-	if ((seq[i] == 'c') || (seq[i] == 'C') || (seq[i] == 'g') || (seq[i] == 'G')) gcref[i] = 1;
+	seq[i] = std::toupper(seq[i]);
+	if ((seq[i] == 'C') || (seq[i] == 'G')) gcref[i] = 1;
 	if ((seq[i] == 'n') || (seq[i] == 'N')) {
 	  nrun[i] = 1;
 	  ++rf.ncount;
@@ -241,6 +248,9 @@ namespace bamstats
     // Parse genome
     int32_t refIndex = -1;
     uint64_t flushedNonN = 0;
+    uint64_t flushedTargetBp = 0;
+    std::vector<double> phredError(256, 0);
+    for(uint32_t i = 0; i < phredError.size(); ++i) phredError[i] = std::pow(10.0, -(double) i / 10.0);
     bam1_t* rec = bam_init1();
     while (_samRead1(samfile, hdr, rec) >= 0) {
       // New chromosome?
@@ -249,7 +259,7 @@ namespace bamstats
 	// Summarize bp-level coverage
 	if (refIndex != -1) {
 	  for(typename TRGMap::iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) {
-	    if ((c.hasRegionFile) && (!rf.gRegions[refIndex].empty())) _summarizeBedCoverage(rf.gRegions[refIndex], itRg->second.bc.cov, refIndex, itRg->first, be);
+	    if ((c.hasRegionFile) && (!rf.gRegions[refIndex].empty())) _summarizeBedCoverage(rf.gRegions[refIndex], itRg->second.bc.cov, refIndex, itRg->first, be, itRg->second.bc.targetBpWithCoverage);
 	    for(uint32_t i = 0; i < hdr->target_len[refIndex]; ++i) {
 	      if (itRg->second.bc.cov[i] >= 1) {
 		++itRg->second.bc.nd;
@@ -264,6 +274,7 @@ namespace bamstats
 	    itRg->second.bc.cov.clear();
 	  }
 	  flushedNonN += hdr->target_len[refIndex] - rf.chrGC[refIndex].ncount;
+	  flushedTargetBp += rf.chrBedSize[refIndex];
 	  if (seq != NULL) free(seq);
 	}
 	refIndex = rec->core.tid;
@@ -292,6 +303,7 @@ namespace bamstats
 	std::cerr << "Warning: Read group " << rG << " is not defined in the BAM header." << std::endl;
 	itRg = addReadGroup(rG);
 	itRg->second.bc.bpWithCoverage[0] += flushedNonN;
+	itRg->second.bc.targetBpWithCoverage[0] += flushedTargetBp;
 	if (refIndex != -1) itRg->second.bc.cov.resize(hdr->target_len[refIndex], 0);
       }
 
@@ -498,7 +510,7 @@ namespace bamstats
       }
       
       // Get the reference slice
-      std::string refslice = boost::to_upper_copy(std::string(seq + rec->core.pos, seq + lastAlignedPosition(rec)));
+      const char* refslice = seq + rec->core.pos;
       
       // Debug 
       //std::cout << matchCount << ',' << mismatchCount << ',' << delCount << ',' << insCount << ',' << softClipCount << ',' << hardClipCount << std::endl;
@@ -514,6 +526,10 @@ namespace bamstats
       bool spliced = false;
       bool softClippedOnce = false;
       bool hardClippedOnce = false;
+      uint32_t hardClipLength = 0;
+      uint64_t prevMatch = itRg->second.bc.matchCount;
+      uint64_t prevMismatch = itRg->second.bc.mismatchCount;
+      uint64_t prevGap = itRg->second.bc.delCount + itRg->second.bc.insCount;
       for (std::size_t i = 0; i < rec->core.n_cigar; ++i) {
 	if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) {
 	  // match or mismatch
@@ -553,6 +569,7 @@ namespace bamstats
 	    ++itRg->second.bc.hardClipCount;
 	    hardClippedOnce = true;
 	  }
+	  hardClipLength += bam_cigar_oplen(cigar[i]);
 	} else if (bam_cigar_op(cigar[i]) == BAM_CREF_SKIP) {
 	  if (!spliced) {
 	    ++itRg->second.rc.spliced;
@@ -565,12 +582,48 @@ namespace bamstats
 	  return 1;
 	}
       }
+
+      // Per-read statistics, primary alignments only
+      if (primary) {
+	// Read length
+	int64_t readLength = hardClipLength;
+	if (rec->core.l_qseq) readLength += rec->core.l_qseq;
+	else readLength += sequenceLength(rec);
+	itRg->second.rc.readBases += readLength;
+	if (readLength > itRg->second.rc.maxLongReadLength) readLength = itRg->second.rc.maxLongReadLength;
+	if (readLength >= (int64_t) itRg->second.rc.readLength.size()) itRg->second.rc.readLength.resize(readLength + 1, 0);
+	++itRg->second.rc.readLength[readLength];
+
+	// Gap-compressed identity
+	uint64_t readMatch = itRg->second.bc.matchCount - prevMatch;
+	uint64_t readMismatch = itRg->second.bc.mismatchCount - prevMismatch;
+	uint64_t readGap = itRg->second.bc.delCount + itRg->second.bc.insCount - prevGap;
+	if (readMatch + readMismatch > 0) ++itRg->second.rc.readIdentity[(uint32_t) ((10000 * readMatch) / (readMatch + readMismatch + readGap))];
+
+	// Mean read quality from the mean error probability
+	if (hasQual) {
+	  double errorSum[4] = {0, 0, 0, 0};
+	  int32_t qi = 0;
+	  for(; qi + 4 <= rec->core.l_qseq; qi += 4) {
+	    errorSum[0] += phredError[qualptr[qi]];
+	    errorSum[1] += phredError[qualptr[qi + 1]];
+	    errorSum[2] += phredError[qualptr[qi + 2]];
+	    errorSum[3] += phredError[qualptr[qi + 3]];
+	  }
+	  for(; qi < rec->core.l_qseq; ++qi) errorSum[0] += phredError[qualptr[qi]];
+	  double readQual = -10.0 * std::log10((errorSum[0] + errorSum[1] + errorSum[2] + errorSum[3]) / (double) rec->core.l_qseq);
+	  int32_t qbin = (int32_t) (readQual * 10.0 + 1e-6);
+	  if (qbin < 0) qbin = 0;
+	  if (qbin >= (int32_t) itRg->second.rc.readQuality.size()) qbin = itRg->second.rc.readQuality.size() - 1;
+	  ++itRg->second.rc.readQuality[qbin];
+	}
+      }
     }
     
     // Summarize bp-level coverage
     if (refIndex != -1) {
       for(typename TRGMap::iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) {
-	if ((c.hasRegionFile) && (!rf.gRegions[refIndex].empty())) _summarizeBedCoverage(rf.gRegions[refIndex], itRg->second.bc.cov, refIndex, itRg->first, be);
+	if ((c.hasRegionFile) && (!rf.gRegions[refIndex].empty())) _summarizeBedCoverage(rf.gRegions[refIndex], itRg->second.bc.cov, refIndex, itRg->first, be, itRg->second.bc.targetBpWithCoverage);
 	for(uint32_t i = 0; i < hdr->target_len[refIndex]; ++i) {
 	  if (itRg->second.bc.cov[i] >= 1) {
 	    ++itRg->second.bc.nd;
@@ -593,13 +646,17 @@ namespace bamstats
       seq = NULL;
       if (!loadChromosome(idx)) return 1;
       uint64_t nonN = hdr->target_len[idx] - rf.chrGC[idx].ncount;
-      for(typename TRGMap::iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) itRg->second.bc.bpWithCoverage[0] += nonN;
+      for(typename TRGMap::iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) {
+	itRg->second.bc.bpWithCoverage[0] += nonN;
+	itRg->second.bc.targetBpWithCoverage[0] += rf.chrBedSize[idx];
+      }
       free(seq);
     }
 
     // Output
     if (c.hasJsonOut) qcJsonOut(c, hdr, rgMap, be, rf);
     if (c.hasTsvOut) qcTsvOut(c, hdr, rgMap, be, rf);
+    if (c.hasMultiqcOut) qcMultiqcOut(c, rgMap, be, rf);
     
     // clean-up
     bam_destroy1(rec);

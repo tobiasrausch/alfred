@@ -34,12 +34,14 @@ namespace bamstats
     uint64_t ncount;
     uint32_t totalBedSize;
     uint32_t nchr;
+    std::vector<uint32_t> chrBedSize;
     std::vector<ChrGC> chrGC;
     TGenomicRegions gRegions;
     TGCContent refGcContent;
     
 
     explicit ReferenceFeatures(uint32_t const nc) : referencebp(0), ncount(0), totalBedSize(0), nchr(nc) {
+      chrBedSize.resize(nc, 0);
       chrGC.resize(nc, ChrGC());
       gRegions.resize(nc, TChromosomeRegions());
       refGcContent.resize(102, 0);
@@ -70,12 +72,14 @@ namespace bamstats
     std::vector<uint32_t> delSize;
     std::vector<uint32_t> insSize;
     TCoverageBp bpWithCoverage;
+    std::vector<uint64_t> targetBpWithCoverage;
     TBpCoverage cov;
 
     BaseCounts() : maxCoverage(std::numeric_limits<TMaxCoverage>::max()), maxIndelSize(50), n1(0), n2(0), nd(0), matchCount(0), mismatchCount(0), delCount(0), insCount(0), softClipCount(0), hardClipCount(0) {
       delHomACGTN.resize(6, 0);
       insHomACGTN.resize(6, 0);
       bpWithCoverage.resize(std::numeric_limits<uint16_t>::max() + 1, 0);
+      targetBpWithCoverage.resize(std::numeric_limits<uint16_t>::max() + 1, 0);
       delSize.resize(maxIndelSize + 1, 0);
       insSize.resize(maxIndelSize + 1, 0);
       cov.clear();
@@ -124,6 +128,11 @@ namespace bamstats
     std::set<std::size_t> umiHash;
     TLenRead12 bqN;
     TGenomicBlockRange brange;
+    int32_t maxLongReadLength;
+    uint64_t readBases;
+    std::vector<uint32_t> readLength;
+    std::vector<uint32_t> readIdentity;
+    std::vector<uint32_t> readQuality;
 
     explicit ReadCounts(uint32_t const n_targets) : maxReadLength(std::numeric_limits<TMaxReadLength>::max()), maxUMI(10000000), secondary(0), qcfail(0), dup(0), supplementary(0), unmap(0), forward(0), reverse(0), spliced(0), mapped1(0), mapped2(0), haplotagged(0), mitagged(0), total(0) {
       mappedchr.resize(n_targets, 0);
@@ -146,6 +155,10 @@ namespace bamstats
 	nCount[k].resize(maxReadLength + 1, 0);
       }
       gcContent.resize(102, 0);
+      maxLongReadLength = 16777216;
+      readBases = 0;
+      readIdentity.resize(10001, 0);
+      readQuality.resize(1001, 0);
     }
   };
 

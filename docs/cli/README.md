@@ -37,9 +37,27 @@ alfred qc -r <ref.fa> -j qc.json.gz -o qc.tsv.gz <align.bam>
 Then just upload the qc.json.gz file to the Alfred GUI [https://www.gear-genomics.com/alfred](https://www.gear-genomics.com/alfred). A convenient feature of the web-front end is that multiple samples can be uploaded and compared.
 
 
+## Long reads
+
+For long reads the summary metrics include the read N50, the mean, median and maximum read length, the median read identity and the median read quality. The distributions are available as `RI` (read identity) and `RQ` (read quality) sections of the tsv output.
+
+```bash
+alfred qc -r <ref.fa> -o qc.tsv.gz <ont.bam>
+zgrep ^ME qc.tsv.gz | cut -f 2- | datamash transpose | egrep "ReadLength|ReadIdentity|ReadQuality|MappedReadBases"
+```
+
+## MultiQC
+
+Summary metrics can be written as a [MultiQC](https://multiqc.info) table. The file name needs to end with `_mqc.tsv`. The table has one row per read group, use `-i` to get one row per sample.
+
+```bash
+alfred qc -i -r <ref.fa> -q <sample>_mqc.tsv -o qc.tsv.gz <align.bam>
+multiqc .
+```
+
 ## BAM Alignment Quality Control for Targeted Sequencing
 
-If target regions are provided, Alfred computes the average coverage for each target and the on-target rate.
+If target regions are provided, Alfred computes the average coverage for each target, the on-target rate, the mean and median coverage of all target bases and the fraction of target bases with at least 10x, 20x and 30x coverage.
 
 ```bash
 alfred qc -r <ref.fa> -b <targets.bed.gz> -o <qc.tsv.gz> <align.bam>

@@ -28,6 +28,7 @@ struct ConfigQC {
   bool hasRegionFile;
   bool hasJsonOut;
   bool hasTsvOut;
+  bool hasMultiqcOut;
   bool ignoreRG;
   bool singleRG;
   bool isHaplotagged;
@@ -37,10 +38,12 @@ struct ConfigQC {
   bool meanCoverage;
   float nXChrLen;
   uint32_t minChrLen;
+  int32_t threads;
   std::string rgname;
   std::string sampleName;
   boost::filesystem::path jsonout;
   boost::filesystem::path outfile;
+  boost::filesystem::path multiqcout;
   boost::filesystem::path genome;
   boost::filesystem::path regionFile;
   boost::filesystem::path bamFile;
@@ -63,6 +66,8 @@ int qc(int argc, char **argv) {
     ("name,a", boost::program_options::value<std::string>(&sampleName), "sample name (optional, otherwise SM tag is used)")
     ("jsonout,j", boost::program_options::value<boost::filesystem::path>(&c.jsonout), "gzipped json output file")
     ("outfile,o", boost::program_options::value<boost::filesystem::path>(&c.outfile), "gzipped tsv output file")
+    ("multiqc,q", boost::program_options::value<boost::filesystem::path>(&c.multiqcout), "MultiQC output table")
+    ("threads,t", boost::program_options::value<int32_t>(&c.threads)->default_value(1), "number of threads")
     ("meancov,m", "report mean coverage as float instead of median integer coverage")
     ("secondary,s", "evaluate secondary alignments")
     ("supplementary,u", "evaluate supplementary alignments") 
@@ -94,7 +99,7 @@ int qc(int argc, char **argv) {
   boost::program_options::notify(vm);
 
   // Check command line arguments
-  if ((vm.count("help")) || ((!vm.count("outfile")) && (!vm.count("jsonout"))) || (!vm.count("input-file")) || (!vm.count("reference"))) {
+  if ((vm.count("help")) || ((!vm.count("outfile")) && (!vm.count("jsonout")) && (!vm.count("multiqc"))) || (!vm.count("input-file")) || (!vm.count("reference"))) {
     std::cout << std::endl;
     std::cout << "Usage: alfred " << argv[0] << " [OPTIONS] -r <ref.fa> -j <qc.json.gz> <aligned.bam>" << std::endl;
     std::cout << visible_options << "\n";
@@ -108,6 +113,10 @@ int qc(int argc, char **argv) {
   // Json output file
   if (vm.count("jsonout")) c.hasJsonOut = true;
   else c.hasJsonOut = false;
+
+  // MultiQC output file
+  if (vm.count("multiqc")) c.hasMultiqcOut = true;
+  else c.hasMultiqcOut = false;
 
   // Secondary alignments
   if (vm.count("secondary")) c.secondary = true;
@@ -132,6 +141,15 @@ int qc(int argc, char **argv) {
   }
   if ((c.hasJsonOut) && (!_outputWritable(c.jsonout))) {
     std::cerr << "Cannot write output file: " << c.jsonout.string() << std::endl;
+    return 1;
+  }
+  if ((c.hasMultiqcOut) && (!_outputWritable(c.multiqcout))) {
+    std::cerr << "Cannot write output file: " << c.multiqcout.string() << std::endl;
+    return 1;
+  }
+  if (c.threads < 1) c.threads = 1;
+  if (((c.hasTsvOut) && (c.hasJsonOut) && (c.outfile == c.jsonout)) || ((c.hasTsvOut) && (c.hasMultiqcOut) && (c.outfile == c.multiqcout)) || ((c.hasJsonOut) && (c.hasMultiqcOut) && (c.jsonout == c.multiqcout))) {
+    std::cerr << "Output files need to have different names." << std::endl;
     return 1;
   }
 
