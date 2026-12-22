@@ -709,8 +709,9 @@ namespace bamstats
 	double frac = 0;
 	if (totalMappedChr > 0) frac = (double) itRg->second.rc.mappedchr[i] / (double) totalMappedChr;
 	double expect = (double) (hdr->target_len[i] - rf.chrGC[i].ncount) / (double) (rf.referencebp - rf.ncount);
-	double obsexprat = frac / expect;
-	rcfile << "CM\t" << c.sampleName << "\t" << itRg->first << "\t" << hdr->target_name[i] << "\t" << hdr->target_len[i] << "\t" << itRg->second.rc.mappedchr[i] << "\t" << frac << "\t" << obsexprat << std::endl;
+	rcfile << "CM\t" << c.sampleName << "\t" << itRg->first << "\t" << hdr->target_name[i] << "\t" << hdr->target_len[i] << "\t" << itRg->second.rc.mappedchr[i] << "\t" << frac << "\t";
+	if (expect > 0) rcfile << frac / expect << std::endl;
+	else rcfile << "NA" << std::endl;
       }
     }
     
@@ -851,7 +852,9 @@ namespace bamstats
 	uint64_t alignedbases = itRg->second.bc.matchCount + itRg->second.bc.mismatchCount;
 	typename BedCounts::TOnTargetMap::const_iterator itOT = be.onTarget.find(itRg->first);
 	for(uint32_t k = 0; k < itOT->second.size(); ++k) {
-	  rcfile << "OT\t" << c.sampleName << "\t" << itRg->first << "\t" << k * be.stepsize << "\t" << (double) itOT->second[k] / (double) alignedbases << std::endl;
+	  rcfile << "OT\t" << c.sampleName << "\t" << itRg->first << "\t" << k * be.stepsize << "\t";
+	  if (alignedbases > 0) rcfile << (double) itOT->second[k] / (double) alignedbases << std::endl;
+	  else rcfile << "NA" << std::endl;
 	}
       }
     }

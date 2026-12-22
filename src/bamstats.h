@@ -282,7 +282,17 @@ namespace bamstats
     bool lastRgValid = false;
     typename TRGMap::iterator itLastRg = rgMap.end();
     bam1_t* rec = bam_init1();
+    bool invalidWarned = false;
     while (_samRead1(samfile, hdr, rec) >= 0) {
+      // Mapped records need a valid chromosome and position
+      if ((!(rec->core.flag & BAM_FUNMAP)) && ((rec->core.tid < 0) || (rec->core.tid >= hdr->n_targets) || (rec->core.pos < 0))) {
+	if (!invalidWarned) {
+	  std::cerr << "Warning: Mapped record without valid chromosome or position is ignored: " << bam_get_qname(rec) << std::endl;
+	  invalidWarned = true;
+	}
+	continue;
+      }
+
       // New chromosome?
       if ((!(rec->core.flag & BAM_FUNMAP)) && (rec->core.tid != refIndex)) {
 	

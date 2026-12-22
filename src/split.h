@@ -254,13 +254,13 @@ namespace bamstats
 	    // Random assignment by read name, keeps all alignments of a fragment together
 	    int32_t hrnd = 1 + ((hash_string(bam_get_qname(r)) >> 7) % 2);
 	    if (hrnd == 1) {
-	      bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hrnd);
+	      bam_aux_update_int(r, "HP", hrnd);
 	      if (sam_write1(h1bam, hdr, r) < 0) {
 		std::cerr << "Could not write to bam file!" << std::endl;
 		return -1;
 	      }
 	    } else {
-	      bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hrnd);
+	      bam_aux_update_int(r, "HP", hrnd);
 	      if (!c.interleaved) {
 		if (sam_write1(h2bam, hdr, r) < 0) {
 		  std::cerr << "Could not write to bam file!" << std::endl;
@@ -278,7 +278,7 @@ namespace bamstats
 	  int32_t hp = 1;
 	  ++assignedReadsH1;
 	  assignedBasesH1 += slen;
-	  bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hp);
+	  bam_aux_update_int(r, "HP", hp);
 	  if (sam_write1(h1bam, hdr, r) < 0) {
 	    std::cerr << "Could not write to bam file!" << std::endl;
 	    return -1;
@@ -287,7 +287,7 @@ namespace bamstats
 	  int32_t hp = 2;
 	  ++assignedReadsH2;
 	  assignedBasesH2 += slen;
-	  bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hp);
+	  bam_aux_update_int(r, "HP", hp);
 	  if (!c.interleaved) {
 	    if (sam_write1(h2bam, hdr, r) < 0) {
 	      std::cerr << "Could not write to bam file!" << std::endl;
