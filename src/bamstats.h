@@ -330,6 +330,7 @@ namespace bamstats
 	      else ++itRg->second.pc.fPlus[itRg->second.pc.maxInsertSize];
 	      break;
 	    case 1:
+	      ++itRg->second.pc.orient[1];
 	      if (outerISize < itRg->second.pc.maxInsertSize) ++itRg->second.pc.fMinus[outerISize];
 	      else ++itRg->second.pc.fMinus[itRg->second.pc.maxInsertSize];
 	      break;
@@ -351,6 +352,7 @@ namespace bamstats
       }
 
       // Read counts
+      bool chrCounted = false;
       if (rec->core.flag & (BAM_FSECONDARY | BAM_FQCFAIL | BAM_FDUP | BAM_FSUPPLEMENTARY | BAM_FUNMAP)) {
 	if (rec->core.flag & BAM_FSECONDARY) ++itRg->second.rc.secondary;
 	if (rec->core.flag & BAM_FQCFAIL) ++itRg->second.rc.qcfail;
@@ -360,6 +362,7 @@ namespace bamstats
 	  ++itRg->second.rc.unmap;
 	} else {
 	  ++itRg->second.rc.mappedchr[refIndex];
+	  chrCounted = true;
 	}
 	if (rec->core.flag & BAM_FSECONDARY) {
 	  if (!c.secondary) continue;
@@ -371,7 +374,7 @@ namespace bamstats
 	} else continue;
       }
       ++itRg->second.qc.qcount[(int32_t) rec->core.qual];
-      ++itRg->second.rc.mappedchr[refIndex];
+      if (!chrCounted) ++itRg->second.rc.mappedchr[refIndex];
       if (rec->core.flag & BAM_FREAD2) ++itRg->second.rc.mapped2;
       else ++itRg->second.rc.mapped1;
       if (rec->core.flag & BAM_FREVERSE) ++itRg->second.rc.reverse;
@@ -550,6 +553,7 @@ namespace bamstats
 	    spliced = true;
 	  }
 	  rp += bam_cigar_oplen(cigar[i]);
+	} else if (bam_cigar_op(cigar[i]) == BAM_CPAD) {
 	} else {
 	  std::cerr << "Unknown Cigar options" << std::endl;
 	  return 1;

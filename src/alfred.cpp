@@ -93,75 +93,81 @@ int main(int argc, char **argv) {
     return 0;
   }
   
-  if ((std::string(argv[1]) == "version") || (std::string(argv[1]) == "--version") || (std::string(argv[1]) == "--version-only") || (std::string(argv[1]) == "-v")) {
-    std::cout << "Alfred version: v" << alfredVersionNumber << std::endl;
-    std::cout << " using Boost: v" << BOOST_VERSION / 100000 << "." << BOOST_VERSION / 100 % 1000 << "." << BOOST_VERSION % 100 << std::endl;
-    std::cout << " using HTSlib: v" << hts_version() << std::endl;
-    return 0;
-  }
-  else if ((std::string(argv[1]) == "help") || (std::string(argv[1]) == "--help") || (std::string(argv[1]) == "-h") || (std::string(argv[1]) == "-?")) {
-    printTitle("Alfred");
-    displayUsage();
-    return 0;
-  }
-  else if ((std::string(argv[1]) == "warranty") || (std::string(argv[1]) == "--warranty") || (std::string(argv[1]) == "-w")) {
-    displayWarranty();
-    return 0;
-  }
-  else if ((std::string(argv[1]) == "license") || (std::string(argv[1]) == "--license") || (std::string(argv[1]) == "-l")) {
-    bsd();
-    return 0;
-  }
-  else if ((std::string(argv[1]) == "qc")) {
-    return qc(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "count_rna")) {
-    return count_rna(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "count_dna")) {
-    return count_dna(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "count_jct")) {
-    return count_junction(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "tracks")) {
-    return tracks(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "annotate")) {
-    return annotate(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "spaced_motif")) {
-    return spaced(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "split")) {
-    return split(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "consensus")) {
-    return consensus(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "pwalign")) {
-    return pwalign(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "pwedit")) {
-    return pwedit(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "bam2match")) {
-    return bam2match(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "ase")) {
+  try {
+    if ((std::string(argv[1]) == "version") || (std::string(argv[1]) == "--version") || (std::string(argv[1]) == "--version-only") || (std::string(argv[1]) == "-v")) {
+      std::cout << "Alfred version: v" << alfredVersionNumber << std::endl;
+      std::cout << " using Boost: v" << BOOST_VERSION / 100000 << "." << BOOST_VERSION / 100 % 1000 << "." << BOOST_VERSION % 100 << std::endl;
+      std::cout << " using HTSlib: v" << hts_version() << std::endl;
+      return 0;
+    }
+    else if ((std::string(argv[1]) == "help") || (std::string(argv[1]) == "--help") || (std::string(argv[1]) == "-h") || (std::string(argv[1]) == "-?")) {
+      printTitle("Alfred");
+      displayUsage();
+      return 0;
+    }
+    else if ((std::string(argv[1]) == "warranty") || (std::string(argv[1]) == "--warranty") || (std::string(argv[1]) == "-w")) {
+      displayWarranty();
+      return 0;
+    }
+    else if ((std::string(argv[1]) == "license") || (std::string(argv[1]) == "--license") || (std::string(argv[1]) == "-l")) {
+      bsd();
+      return 0;
+    }
+    else if ((std::string(argv[1]) == "qc")) {
+      return qc(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "count_rna")) {
+      return count_rna(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "count_dna")) {
+      return count_dna(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "count_jct")) {
+      return count_junction(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "tracks")) {
+      return tracks(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "annotate")) {
+      return annotate(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "spaced_motif")) {
+      return spaced(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "split")) {
+      return split(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "consensus")) {
+      return consensus(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "pwalign")) {
+      return pwalign(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "pwedit")) {
+      return pwedit(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "bam2match")) {
+      return bam2match(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "ase")) {
     return ase(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "replication")) {
-    return repliseq(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "telmotif")) {
-    return telmotif(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "barcode")) {
-    return barcode(argc-1,argv+1);
-  }
-  else if ((std::string(argv[1]) == "bcsplit")) {
-    return bcsplit(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "replication")) {
+      return repliseq(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "telmotif")) {
+      return telmotif(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "barcode")) {
+      return barcode(argc-1,argv+1);
+    }
+    else if ((std::string(argv[1]) == "bcsplit")) {
+      return bcsplit(argc-1,argv+1);
+    }
+  } catch (const std::exception& e) {
+    std::cerr << "Error: " << e.what() << std::endl;
+    std::cerr << "Please check 'alfred " << std::string(argv[1]) << " --help'" << std::endl;
+    return 1;
   }
   std::cerr << "Unrecognized command " << std::string(argv[1]) << std::endl;
   return 1;

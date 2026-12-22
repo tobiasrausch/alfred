@@ -197,7 +197,7 @@ All computed pairwise alignments are "linear" alignments that is the order of se
 Alfred supports consensus computation of error-prone long reads using multiple sequence alignment principles. To compute a consensus sequence for a set of long reads at a given alignment position:
 
 ```bash
-alfred consensus -f bam -t ont -p chr1:218992200 <ont_pacbio.bam>
+alfred consensus -t ont -p chr1:218992200 <ont_pacbio.bam>
 ```
 
 The consensus method generates two output files. A simple fasta file with the consensus sequence and a FASTA align file that shows the multiple sequence alignment used for consensus generation in either horizontal or vertical format. The horizontal format is the classical FASTA align format. The vertical format transposes the horizontal alignment and in addition shows the consensus nucleotide for each alignment column after the vertical bar.
@@ -206,8 +206,8 @@ The consensus command is probably most useful by first separating haplotypes (Al
 
 ```bash
 alfred split -r <ref.fa> -s NA12878 -p <haplotype1.bam> -q <haplotype2.bam> -v <phased.snps.bcf> <input.bam>
-alfred consensus -c <hap1.fa.gz> -f bam -t ont -p chr1:chr4:500500 <haplotype1.bam>
-alfred consensus -c <hap2.fa.gz> -f bam -t ont -p chr1:chr4:500500 <haplotype2.bam>
+alfred consensus -c <hap1.fa.gz> -t ont -p chr4:500500 <haplotype1.bam>
+alfred consensus -c <hap2.fa.gz> -t ont -p chr4:500500 <haplotype2.bam>
 ```
 
 To identify variants, you can then compare the two locally assembled haplotypes using our online dotplot method [Maze](https://www.gear-genomics.com/maze) or align them pairwise against each other using the subcommand [pwalign](#pairwise-sequence-alignment).

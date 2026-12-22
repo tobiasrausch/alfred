@@ -22,7 +22,7 @@ Rscript scripts/stats.R example/stats.tsv.gz
 For the web front end.
 
 ```bash
-alfred qc -r example/E.coli.fa.gz -f json -o ecoli.json.gz example/E.coli.cram
+alfred qc -r example/E.coli.fa.gz -j ecoli.json.gz example/E.coli.cram
 ```
 
 Please upload `ecoli.json.gz` to the [Alfred web application](https://www.gear-genomics.com/alfred).

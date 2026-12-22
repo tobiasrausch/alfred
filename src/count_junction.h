@@ -147,7 +147,7 @@ namespace bamstats
 		    if (vItNext->start == gpEnd) {
 		      if (!_strandOkay(rec, vItNext->strand, c.stranded)) continue; // Check strand
 		      // Count Exon-Exon Junction
-		      if (vIt->eid < vItNext->eid) {
+		      if (vIt->eid != vItNext->eid) {
 			int32_t e1 = vIt->eid;
 			int32_t e2 = vItNext->eid;
 			if (e2 < e1) {

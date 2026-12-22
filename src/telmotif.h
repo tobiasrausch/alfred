@@ -94,7 +94,7 @@ namespace bamstats {
 	  avgqual /= seqMotifSize;
 	  if (avgqual > c.minSeqQual) {
 	    int32_t hitpos = anchor + pos;
-	    ++gcount[refidx][(int) (hitpos/c.wsize)];
+	    if ((hitpos >= 0) && (hitpos / c.wsize < (int32_t) gcount[refidx].size())) ++gcount[refidx][(int) (hitpos/c.wsize)];
 	    break; // Max. one hit per sequence
 	  }
 	}

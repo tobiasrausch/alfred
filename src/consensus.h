@@ -116,7 +116,7 @@ namespace bamstats {
 	    rp += bam_cigar_oplen(cigar[i]);
 	  } else {
 	    std::cerr << "Unknown Cigar options" << std::endl;
-	    return 1;
+	    return false;
 	  }
 	  if ((leftPos == -1) && (rp >= start)) leftPos = sp;
 	  if ((rightPos == -1) && (rp >= end)) {
@@ -300,7 +300,7 @@ namespace bamstats {
 	      std::cout << "Read name: " << bam_get_qname(rec) << ", Length: " << rec->core.l_qseq << std::endl;
 	      
 	      // Check alignment direction
-	      if ( (rec->core.flag & BAM_FREVERSE) == (missing_reads[seed]) ) {
+	      if ( ((rec->core.flag & BAM_FREVERSE) != 0) == (missing_reads[seed]) ) {
 		if (c.trimreads) {
 		  int32_t leftPos = -1;
 		  int32_t rightPos = -1;

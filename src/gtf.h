@@ -47,10 +47,7 @@ namespace bamstats
       boost::char_separator<char> sep("\t");
       Tokenizer tokens(gline, sep);
       Tokenizer::iterator tokIter = tokens.begin();
-      if (tokIter==tokens.end()) {
-	std::cerr << "Empty line in GTF file!" << std::endl;
-	return 0;
-      }
+      if (tokIter==tokens.end()) continue; // Skip empty lines
       std::string chrName=*tokIter++;
       if (c.nchr.find(chrName) == c.nchr.end()) continue;
       int32_t chrid = c.nchr.find(chrName)->second;      
@@ -102,7 +99,7 @@ namespace bamstats
 		  Tokenizer kvT2(kvl, sKV2);
 		  Tokenizer::iterator kvT2It = kvT2.begin();
 		  std::string procod = *kvT2It++;
-		  if (procod == "gene_biotype") {
+		  if ((procod == "gene_biotype") || (procod == "gene_type")) {
 		    std::string gbio = *kvT2It;
 		    if (gbio.size() >= 3) gbio = gbio.substr(1, gbio.size()-2);
 		    if (gbio == "protein_coding") pCode = true;
@@ -150,7 +147,7 @@ namespace bamstats
     // Overlapping intervals for each label
     TGenomicRegions overlappingRegions;
     overlappingRegions.resize(gRegions.size(), TChromosomeRegions());
-    parseGTFAll(c, overlappingRegions, geneIds, pCoding);
+    if (!parseGTFAll(c, overlappingRegions, geneIds, pCoding)) return 0;
     
     // Make intervals non-overlapping for each label
     for(uint32_t refIndex = 0; refIndex < overlappingRegions.size(); ++refIndex) {

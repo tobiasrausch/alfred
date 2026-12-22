@@ -107,7 +107,10 @@ namespace bamstats
       // Load reference
       int32_t seqlen = -1;
       char* seq = NULL;
-      seq = faidx_fetch_seq(fai, chrName.c_str(), 0, hdr->target_len[refIndex], &seqlen);    
+      seq = faidx_fetch_seq(fai, chrName.c_str(), 0, hdr->target_len[refIndex], &seqlen);
+      if (seq != NULL) {
+	for(int32_t i = 0; i < seqlen; ++i) seq[i] = std::toupper(seq[i]);
+      }
     
       // Assign reads to haplotypes
       std::set<std::size_t> h1;
@@ -254,19 +257,19 @@ namespace bamstats
 	    int32_t hrnd = dice();
 	    if (hrnd == 1) {
 	      bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hrnd);
-	      if (!sam_write1(h1bam, hdr, r)) {
+	      if (sam_write1(h1bam, hdr, r) < 0) {
 		std::cerr << "Could not write to bam file!" << std::endl;
 		return -1;
 	      }
 	    } else {
 	      bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hrnd);
 	      if (!c.interleaved) {
-		if (!sam_write1(h2bam, hdr, r)) {
+		if (sam_write1(h2bam, hdr, r) < 0) {
 		  std::cerr << "Could not write to bam file!" << std::endl;
 		  return -1;
 		}
 	      } else {
-		if (!sam_write1(h1bam, hdr, r)) {
+		if (sam_write1(h1bam, hdr, r) < 0) {
 		  std::cerr << "Could not write to bam file!" << std::endl;
 		  return -1;
 		}
@@ -278,7 +281,7 @@ namespace bamstats
 	  ++assignedReadsH1;
 	  assignedBasesH1 += slen;
 	  bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hp);
-	  if (!sam_write1(h1bam, hdr, r)) {
+	  if (sam_write1(h1bam, hdr, r) < 0) {
 	    std::cerr << "Could not write to bam file!" << std::endl;
 	    return -1;
 	  }
@@ -288,12 +291,12 @@ namespace bamstats
 	  assignedBasesH2 += slen;
 	  bam_aux_append(r, "HP", 'i', 4, (uint8_t*)&hp);
 	  if (!c.interleaved) {
-	    if (!sam_write1(h2bam, hdr, r)) {
+	    if (sam_write1(h2bam, hdr, r) < 0) {
 	      std::cerr << "Could not write to bam file!" << std::endl;
 	      return -1;
 	    }
 	  } else {
-	    if (!sam_write1(h1bam, hdr, r)) {
+	    if (sam_write1(h1bam, hdr, r) < 0) {
 	      std::cerr << "Could not write to bam file!" << std::endl;
 	      return -1;
 	    }

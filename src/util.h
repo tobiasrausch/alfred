@@ -46,7 +46,7 @@ namespace bamstats
     double pval = 0.0;
     for(uint32_t k = 0; k <= n; ++k) {
       double p = pdf(binomialdist, k);
-      if (p <= cutoff) pval +=p;
+      if (p <= cutoff * (1 + 1e-7)) pval +=p;
     }
     return pval;
   }
@@ -121,8 +121,10 @@ namespace bamstats
   inline bool
   _strandOkay(bam1_t* rec, char const strand, uint16_t const stranded) {
     if (stranded) {
+      // Single-end reads carry no READ1 flag, treat them as first-in-pair
+      bool firstRead = ((!(rec->core.flag & BAM_FPAIRED)) || (rec->core.flag & BAM_FREAD1));
       if (stranded == 1) {
-	if (rec->core.flag & BAM_FREAD1) {
+	if (firstRead) {
 	  if (rec->core.flag & BAM_FREVERSE) {
 	    if (strand != '-') return false;
 	  } else {
@@ -136,7 +138,7 @@ namespace bamstats
 	  }
 	}
       } else {
-	if (rec->core.flag & BAM_FREAD1) {
+	if (firstRead) {
 	  if (rec->core.flag & BAM_FREVERSE) {
 	    if (strand != '+') return false;
 	  } else {
@@ -311,7 +313,7 @@ namespace bamstats
       case 'G': sequence[i]='C'; break;
       case 'T': sequence[i]='A'; break;
       case 'N': sequence[i]='N'; break;
-      default: break;
+      default: sequence[i]='N'; break;
       }
     }
   }
@@ -426,7 +428,7 @@ namespace bamstats
   medianFromHistogram(TVector const& vec) {
     int64_t tc = 0;
     for(typename TVector::const_iterator it = vec.begin(); it != vec.end(); ++it) tc += *it;
-    int64_t medind = tc / 2;
+    int64_t medind = (tc + 1) / 2;
     tc = 0;
     for(int32_t i = 0; i < (int32_t) vec.size(); ++i) {
       tc += (int64_t) vec[i];

@@ -90,6 +90,9 @@ namespace bamstats {
       int32_t seqlen = -1;
       char* seq = NULL;
       seq = faidx_fetch_seq(fai, chrName.c_str(), 0, hdr->target_len[refIndex], &seqlen);
+      if (seq != NULL) {
+	for(int32_t i = 0; i < seqlen; ++i) seq[i] = std::toupper(seq[i]);
+      }
       
       // Annotate REF and ALT support
       typedef std::vector<uint32_t> TAlleleSupport;

@@ -28,7 +28,7 @@ namespace bamstats
     meta["method"] = "alfred";
     meta["version"] = alfredVersionNumber;
     meta["subcommand"] = "qc";
-    meta["regionFile"] == c.regionFile.string();
+    meta["regionFile"] = c.regionFile.string();
     meta["jsonout"] = c.jsonout.string();
     meta["outfile"] = c.outfile.string();
     meta["genome"] = c.genome.string();
@@ -686,7 +686,7 @@ namespace bamstats
 	  j["x"]["data"] = nlohmann::json::array();
 	  j["x"]["axis"]["title"] = "Coverage Level";
 	  std::vector<double> fracAboveCov;
-	  uint32_t maxBedCov = _lastCoverageLevel(be, rf, hdr->n_targets, fracAboveCov);
+	  uint32_t maxBedCov = _lastCoverageLevel(be, rf, itRg->first, hdr->n_targets, fracAboveCov);
 	  {
 	    nlohmann::json axisX;
 	    nlohmann::json valx = nlohmann::json::array();
@@ -858,7 +858,7 @@ namespace bamstats
 	for(uint32_t i = 0; i < itRg->second.rc.mappedchr.size(); ++i) totalMappedChr += itRg->second.rc.mappedchr[i];
 	j["data"]["rows"] = nlohmann::json::array();
 	for(uint32_t i = 0; i < itRg->second.rc.mappedchr.size(); ++i) {
-	  if (hdr->target_len[i] > c.minChrLen) {	    	
+	  if (hdr->target_len[i] >= c.minChrLen) {	    	
 	    nlohmann::json row = nlohmann::json::array();
 	    row.push_back(hdr->target_name[i]);
 	    row.push_back(hdr->target_len[i]);

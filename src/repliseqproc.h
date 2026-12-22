@@ -108,8 +108,9 @@ namespace bamstats
     fai_destroy(fai);
 
     // Median normalize counts
-    std::sort(totalByFile.begin(), totalByFile.end());
-    int32_t med = totalByFile[totalByFile.size() / 2];
+    std::vector<int32_t> sortedTotals(totalByFile.begin(), totalByFile.end());
+    std::sort(sortedTotals.begin(), sortedTotals.end());
+    int32_t med = sortedTotals[sortedTotals.size() / 2];
     for(uint32_t file_c = 0; file_c < c.files.size(); ++file_c) {
       double corf = (double) med / (double) totalByFile[file_c];
       for(int32_t refIndex = 0; refIndex < hdr->n_targets; ++refIndex) {

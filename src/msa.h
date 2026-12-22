@@ -6,6 +6,7 @@
 #include <boost/iostreams/copy.hpp>
 #include <boost/iostreams/filter/gzip.hpp>
 #include <boost/iostreams/device/file.hpp>
+#include <cmath>
 #include <boost/multi_array.hpp>
 #include "gotoh.h"
 
@@ -190,7 +191,7 @@ namespace bamstats {
     }
 
     // Minimum number of aligned sequences
-    int32_t covThreshold = (int32_t) (c.fractionCalled * align.shape()[0]);
+    int32_t covThreshold = (int32_t) std::ceil(c.fractionCalled * align.shape()[0]);
     TAIndex j = 0;
     std::vector<char> cons(align.shape()[1], '-');
     for(typename TCoverage::const_iterator itCov = cov.begin(); itCov != cov.end(); ++itCov, ++j) {

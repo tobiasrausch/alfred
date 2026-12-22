@@ -110,7 +110,7 @@ namespace bamstats
   
   template<typename TVector>
   inline uint32_t
-  _lastCoverageLevel(BedCounts const& be, ReferenceFeatures const& rf, uint32_t const nchr, TVector& fracAboveCov) {
+  _lastCoverageLevel(BedCounts const& be, ReferenceFeatures const& rf, std::string const& rg, uint32_t const nchr, TVector& fracAboveCov) {
     typedef typename TVector::value_type TValue;
     
     uint32_t lastLevel = 0;
@@ -118,13 +118,14 @@ namespace bamstats
       uint32_t aboveLevel = 0;
       uint32_t totalTargets = 0;
       for(uint32_t refIndex = 0; refIndex < nchr; ++refIndex) {
-	for(typename BedCounts::TRgBpMap::const_iterator itChr = be.gCov[refIndex].begin(); itChr != be.gCov[refIndex].end(); ++itChr) {
-	  for(uint32_t i = 0; i < rf.gRegions[refIndex].size(); ++i) {
-	    ++totalTargets;
-	    if (itChr->second[i] > level) ++aboveLevel;
-	  }
+	typename BedCounts::TRgBpMap::const_iterator itChr = be.gCov[refIndex].find(rg);
+	if (itChr == be.gCov[refIndex].end()) continue;
+	for(uint32_t i = 0; i < rf.gRegions[refIndex].size(); ++i) {
+	  ++totalTargets;
+	  if (itChr->second[i] > level) ++aboveLevel;
 	}
       }
+      if (!totalTargets) break;
       TValue frac = (TValue) aboveLevel / (TValue) totalTargets;
       fracAboveCov.push_back(frac);
       lastLevel = level + 1;
@@ -143,7 +144,7 @@ namespace bamstats
   inline int32_t
   _defLayout(TRgMapIterator const& itRg) {
     int32_t deflayout = 0;
-    int32_t maxcount = itRg->second.pc.orient[0];
+    int64_t maxcount = itRg->second.pc.orient[0];
     for(int32_t i = 1; i<4; ++i) {
       if (itRg->second.pc.orient[i] > maxcount) {
 	maxcount = itRg->second.pc.orient[i];

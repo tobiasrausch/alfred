@@ -3,6 +3,7 @@
 
 #include <iostream>
 #include <vector>
+#include <limits>
 #include <string>
 #include <algorithm>
 #include <numeric>
@@ -415,7 +416,7 @@ namespace bamstats
 
     // Find best sequence to start alignment
     uint32_t bestIdx = 0;
-    int32_t bestVal = sps[0].size();
+    int32_t bestVal = std::numeric_limits<int32_t>::max();
     for(uint32_t i = 0; i < sps.size(); ++i) {
       std::vector<int32_t> dist(sps.size());
       for(uint32_t j = 0; j < sps.size(); ++j) dist[j] = edit[i * sps.size() + j];
@@ -602,7 +603,7 @@ namespace bamstats
 
     // Find best sequence to start alignment
     uint32_t bestIdx = 0;
-    int32_t bestVal = sps[0].size();
+    int32_t bestVal = std::numeric_limits<int32_t>::max();
     for(uint32_t i = 0; i < sps.size(); ++i) {
       std::vector<int32_t> dist(sps.size());
       for(uint32_t j = 0; j < sps.size(); ++j) dist[j] = edit[i * sps.size() + j];
