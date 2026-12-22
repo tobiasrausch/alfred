@@ -160,10 +160,84 @@ namespace bamstats
       }
     }
 
-    // Parse genome
-    int32_t refIndex = -1;
+    // Load chromosome sequence, N-mask and reference GC content
     char* seq = NULL;
     faidx_t* fai = fai_load(c.genome.string().c_str());
+    std::vector<bool> seen(hdr->n_targets, false);
+    auto loadChromosome = [&](int32_t const refIndex) -> bool {
+      int32_t seqlen = -1;
+      std::string tname(hdr->target_name[refIndex]);
+      seq = faidx_fetch_seq(fai, tname.c_str(), 0, hdr->target_len[refIndex], &seqlen);
+      if ((seq == NULL) || (seqlen != (int32_t) hdr->target_len[refIndex])) {
+	std::cerr << "Failed to load reference sequence for " << tname << std::endl;
+	return false;
+      }
+
+      // Set N-mask
+      nrun.clear();
+      nrun.resize(hdr->target_len[refIndex], false);
+      gcref.clear();
+      gcref.resize(hdr->target_len[refIndex], false);
+      rf.referencebp += hdr->target_len[refIndex];
+      for(uint32_t i = 0; i < hdr->target_len[refIndex]; ++i) {
+	if ((seq[i] == 'c') || (seq[i] == 'C') || (seq[i] == 'g') || (seq[i] == 'G')) gcref[i] = 1;
+	if ((seq[i] == 'n') || (seq[i] == 'N')) {
+	  nrun[i] = 1;
+	  ++rf.ncount;
+	}
+      }
+      // Reference GC
+      rf.chrGC[refIndex].ncount = nrun.count();
+      rf.chrGC[refIndex].gccount = gcref.count();
+      if ((hdr->target_len[refIndex] > 101) && (hdr->target_len[refIndex] >= c.minChrLen)) {
+	uint32_t nsum = 0;
+	uint32_t gcsum = 0;
+	uint32_t halfwin = 50;
+	for(uint32_t pos = halfwin; pos < hdr->target_len[refIndex] - halfwin; ++pos) {
+	  if (pos == halfwin) {
+	    for(uint32_t i = pos - halfwin; i<pos+halfwin+1; ++i) {
+	      nsum += nrun[i];
+	      gcsum += gcref[i];
+	    }
+	  } else {
+	    nsum -= nrun[pos - halfwin - 1];
+	    gcsum -= gcref[pos - halfwin - 1];
+	    nsum += nrun[pos + halfwin];
+	    gcsum += gcref[pos + halfwin];
+	  }
+	  if (!nsum) ++rf.refGcContent[gcsum];
+	}
+	if ((c.hasRegionFile) && (!rf.gRegions[refIndex].empty())) {
+	  // Target GC
+	  for(uint32_t k = 0; k < rf.gRegions[refIndex].size(); ++k) {
+	    nsum = 0;
+	    gcsum = 0;
+	    int32_t regstart = std::max(rf.gRegions[refIndex][k].start, (int32_t) halfwin);
+	    int32_t regend = std::min(rf.gRegions[refIndex][k].end, (int32_t) (hdr->target_len[refIndex] - halfwin));
+	    if (regstart < regend) {
+	      for(int32_t pos = regstart; pos < regend; ++pos) {
+		if (pos == regstart) {
+		  for(int32_t i = pos - halfwin; i < (int32_t) (pos+halfwin+1); ++i) {
+		    nsum += nrun[i];
+		    gcsum += gcref[i];
+		  }
+		} else {
+		  nsum -= nrun[pos - halfwin - 1];
+		  gcsum -= gcref[pos - halfwin - 1];
+		  nsum += nrun[pos + halfwin];
+		  gcsum += gcref[pos + halfwin];
+		}
+		if (!nsum) ++be.bedGcContent[gcsum];
+	      }
+	    }
+	  }
+	}
+      }
+      return true;
+    };
+
+    // Parse genome
+    int32_t refIndex = -1;
     bam1_t* rec = bam_init1();
     while (_samRead1(samfile, hdr, rec) >= 0) {
       // New chromosome?
@@ -191,74 +265,8 @@ namespace bamstats
 	refIndex = rec->core.tid;
 	
 	// Load chromosome
-	int32_t seqlen = -1;
-	std::string tname(hdr->target_name[refIndex]);
-	seq = faidx_fetch_seq(fai, tname.c_str(), 0, hdr->target_len[refIndex], &seqlen);
-	if ((seq == NULL) || (seqlen != (int32_t) hdr->target_len[refIndex])) {
-	  std::cerr << "Failed to load reference sequence for " << tname << std::endl;
-	  return 1;
-	}
-
-	// Set N-mask
-	nrun.clear();
-	nrun.resize(hdr->target_len[refIndex], false);
-	gcref.clear();
-	gcref.resize(hdr->target_len[refIndex], false);
-	rf.referencebp += hdr->target_len[refIndex];
-	for(uint32_t i = 0; i < hdr->target_len[refIndex]; ++i) {
-	  if ((seq[i] == 'c') || (seq[i] == 'C') || (seq[i] == 'g') || (seq[i] == 'G')) gcref[i] = 1;
-	  if ((seq[i] == 'n') || (seq[i] == 'N')) {
-	    nrun[i] = 1;
-	    ++rf.ncount;
-	  }
-	}
-	// Reference GC
-	rf.chrGC[refIndex].ncount = nrun.count();
-	rf.chrGC[refIndex].gccount = gcref.count();
-	if ((hdr->target_len[refIndex] > 101) && (hdr->target_len[refIndex] >= c.minChrLen)) {
-	  uint32_t nsum = 0;
-	  uint32_t gcsum = 0;
-	  uint32_t halfwin = 50;
-	  for(uint32_t pos = halfwin; pos < hdr->target_len[refIndex] - halfwin; ++pos) {
-	    if (pos == halfwin) {
-	      for(uint32_t i = pos - halfwin; i<pos+halfwin+1; ++i) {
-		nsum += nrun[i];
-		gcsum += gcref[i];
-	      }
-	    } else {
-	      nsum -= nrun[pos - halfwin - 1];
-	      gcsum -= gcref[pos - halfwin - 1];
-	      nsum += nrun[pos + halfwin];
-	      gcsum += gcref[pos + halfwin];
-	    }
-	    if (!nsum) ++rf.refGcContent[gcsum];
-	  }
-	  if ((c.hasRegionFile) && (!rf.gRegions[refIndex].empty())) {
-	    // Target GC
-	    for(uint32_t k = 0; k < rf.gRegions[refIndex].size(); ++k) {
-	      nsum = 0;
-	      gcsum = 0;
-	      int32_t regstart = std::max(rf.gRegions[refIndex][k].start, (int32_t) halfwin);
-	      int32_t regend = std::min(rf.gRegions[refIndex][k].end, (int32_t) (hdr->target_len[refIndex] - halfwin));
-	      if (regstart < regend) {
-		for(int32_t pos = regstart; pos < regend; ++pos) {
-		  if (pos == regstart) {
-		    for(int32_t i = pos - halfwin; i < (int32_t) (pos+halfwin+1); ++i) {
-		      nsum += nrun[i];
-		      gcsum += gcref[i];
-		    }
-		  } else {
-		    nsum -= nrun[pos - halfwin - 1];
-		    gcsum -= gcref[pos - halfwin - 1];
-		    nsum += nrun[pos + halfwin];
-		    gcsum += gcref[pos + halfwin];
-		  }
-		  if (!nsum) ++be.bedGcContent[gcsum];
-		}
-	      }
-	    }
-	  }
-	}
+	if (!loadChromosome(refIndex)) return 1;
+	seen[refIndex] = true;
 	
 	// Resize coverage vectors
 	for(typename TRGMap::iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) itRg->second.bc.cov.resize(hdr->target_len[refIndex], 0);
@@ -445,12 +453,11 @@ namespace bamstats
 
       // Sequence GC content
       {
-	int32_t halfwin = 50;
-	int32_t pos = rec->core.pos + 51;
-	if (rec->core.flag & BAM_FREVERSE) pos = rec->core.pos - 51;
-	int32_t fragstart = pos - halfwin;
-	int32_t fragend = pos + halfwin + 1;
-	if ((fragstart >= 0) && (fragend < (int32_t) hdr->target_len[refIndex])) {
+	int32_t gcwin = 101;
+	int32_t fragstart = rec->core.pos;
+	if (rec->core.flag & BAM_FREVERSE) fragstart = (int32_t) lastAlignedPosition(rec) - gcwin;
+	int32_t fragend = fragstart + gcwin;
+	if ((hdr->target_len[refIndex] >= c.minChrLen) && (fragstart >= 0) && (fragend <= (int32_t) hdr->target_len[refIndex])) {
 	  int32_t ncount = 0;
 	  for(int32_t i = fragstart; i < fragend; ++i) {
 	    if (nrun[i]) ++ncount;
@@ -553,6 +560,16 @@ namespace bamstats
 	itRg->second.bc.cov.clear();
       }
       if (seq != NULL) free(seq);
+    }
+
+    // Chromosomes without alignments are part of the genome-wide statistics
+    for(int32_t idx = 0; idx < hdr->n_targets; ++idx) {
+      if (seen[idx]) continue;
+      seq = NULL;
+      if (!loadChromosome(idx)) return 1;
+      uint64_t nonN = hdr->target_len[idx] - rf.chrGC[idx].ncount;
+      for(typename TRGMap::iterator itRg = rgMap.begin(); itRg != rgMap.end(); ++itRg) itRg->second.bc.bpWithCoverage[0] += nonN;
+      free(seq);
     }
 
     // Output
