@@ -19,6 +19,7 @@
 #include "util.h"
 #include "json.h"
 #include "tsv.h"
+#include <bitset>
 #include "qcstruct.h"
 
 namespace bamstats
@@ -64,6 +65,25 @@ namespace bamstats
 	}
       }
     }
+  }
+
+  // Number of set bits in [start, end)
+  template<typename TWords>
+  inline uint32_t
+  _countBits(TWords const& words, uint32_t const start, uint32_t const end) {
+    typedef typename TWords::value_type TWord;
+    const uint32_t wbits = sizeof(TWord) * 8;
+    uint32_t count = 0;
+    uint32_t pos = start;
+    while (pos < end) {
+      uint32_t offset = pos % wbits;
+      uint32_t len = std::min(wbits - offset, end - pos);
+      TWord w = words[pos / wbits] >> offset;
+      if (len < wbits) w &= (((TWord) 1 << len) - 1);
+      count += std::bitset<sizeof(TWord) * 8>(w).count();
+      pos += len;
+    }
+    return count;
   }
 
   template<typename TConfig>
@@ -148,6 +168,8 @@ namespace bamstats
     typedef boost::dynamic_bitset<> TBitSet;
     TBitSet nrun;
     TBitSet gcref;
+    std::vector<TBitSet::block_type> nrunWords;
+    std::vector<TBitSet::block_type> gcrefWords;
 
     // Find N95 chromosome length
     {
@@ -198,6 +220,10 @@ namespace bamstats
       // Reference GC
       rf.chrGC[refIndex].ncount = nrun.count();
       rf.chrGC[refIndex].gccount = gcref.count();
+      nrunWords.resize(nrun.num_blocks());
+      boost::to_block_range(nrun, nrunWords.begin());
+      gcrefWords.resize(gcref.num_blocks());
+      boost::to_block_range(gcref, gcrefWords.begin());
       if ((hdr->target_len[refIndex] > 101) && (hdr->target_len[refIndex] >= c.minChrLen)) {
 	uint32_t nsum = 0;
 	uint32_t gcsum = 0;
@@ -251,6 +277,10 @@ namespace bamstats
     uint64_t flushedTargetBp = 0;
     std::vector<double> phredError(256, 0);
     for(uint32_t i = 0; i < phredError.size(); ++i) phredError[i] = std::pow(10.0, -(double) i / 10.0);
+    std::string sequence;
+    std::string lastRG;
+    bool lastRgValid = false;
+    typename TRGMap::iterator itLastRg = rgMap.end();
     bam1_t* rec = bam_init1();
     while (_samRead1(samfile, hdr, rec) >= 0) {
       // New chromosome?
@@ -288,24 +318,26 @@ namespace bamstats
       }
       
       // Get the library information
-      std::string rG = "DefaultLib";
+      const char* rgName = "DefaultLib";
       if (!c.ignoreRG) {
 	uint8_t *rgptr = bam_aux_get(rec, "RG");
-	if (rgptr) {
-	  char* rg = (char*) (rgptr + 1);
-	  rG = std::string(rg);
+	if (rgptr) rgName = (char*) (rgptr + 1);
+	if ((c.singleRG) && (c.rgname != rgName)) continue;
+      }
+      if ((!lastRgValid) || (lastRG != rgName)) {
+	lastRG = rgName;
+	itLastRg = rgMap.find(lastRG);
+	if (itLastRg == rgMap.end()) {
+	  // Reads without read group tag or with a read group that is not in the header
+	  std::cerr << "Warning: Read group " << lastRG << " is not defined in the BAM header." << std::endl;
+	  itLastRg = addReadGroup(lastRG);
+	  itLastRg->second.bc.bpWithCoverage[0] += flushedNonN;
+	  itLastRg->second.bc.targetBpWithCoverage[0] += flushedTargetBp;
+	  if (refIndex != -1) itLastRg->second.bc.cov.resize(hdr->target_len[refIndex], 0);
 	}
-	if ((c.singleRG) && (rG != c.rgname)) continue;
+	lastRgValid = true;
       }
-      typename TRGMap::iterator itRg = rgMap.find(rG);
-      if (itRg == rgMap.end()) {
-	// Reads without read group tag or with a read group that is not in the header
-	std::cerr << "Warning: Read group " << rG << " is not defined in the BAM header." << std::endl;
-	itRg = addReadGroup(rG);
-	itRg->second.bc.bpWithCoverage[0] += flushedNonN;
-	itRg->second.bc.targetBpWithCoverage[0] += flushedTargetBp;
-	if (refIndex != -1) itRg->second.bc.cov.resize(hdr->target_len[refIndex], 0);
-      }
+      typename TRGMap::iterator itRg = itLastRg;
 
       // Alignments behind the reference end
       if ((!(rec->core.flag & BAM_FUNMAP)) && (((rec->core.pos >= (int32_t) hdr->target_len[refIndex]) || (lastAlignedPosition(rec) > hdr->target_len[refIndex])))) {
@@ -427,64 +459,34 @@ namespace bamstats
       }
 
       // Get the read sequence
-      typedef std::vector<uint8_t> TQuality;
-      TQuality quality;
-      quality.resize(rec->core.l_qseq);
-      std::string sequence;
       sequence.resize(rec->core.l_qseq);
       uint8_t* seqptr = bam_get_seq(rec);
       uint8_t* qualptr = bam_get_qual(rec);
       bool hasQual = ((rec->core.l_qseq > 0) && (qualptr[0] != 0xff)); // Base qualities can be missing
-      for (int32_t i = 0; i < rec->core.l_qseq; ++i) {
-	quality[i] = qualptr[i];
-	sequence[i] = "=ACMGRSVTWYHKDBN"[bam_seqi(seqptr, i)];
-	//char c = 33 + quality[i];
-	int32_t relpos = i;
-	if (rec->core.flag & BAM_FREVERSE) {
-	  relpos = rec->core.l_qseq - i - 1;
-	  if (relpos < itRg->second.rc.maxReadLength) {
-	    if (hasQual) {
-	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos] += (uint64_t) quality[i];
-	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    }
-	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.tCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.gCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'G') || (sequence[i] == 'g')) ++itRg->second.rc.cCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'T') || (sequence[i] == 't')) ++itRg->second.rc.aCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	  } else {
-	    if (hasQual) {
-	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength] += (uint64_t) quality[i];
-	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    }
-	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.tCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.gCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'G') || (sequence[i] == 'g')) ++itRg->second.rc.cCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'T') || (sequence[i] == 't')) ++itRg->second.rc.aCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
+      {
+	ReadCounts& rc = itRg->second.rc;
+	uint32_t read12 = (uint32_t) ((rec->core.flag & BAM_FREAD2) != 0);
+	bool reverse = ((rec->core.flag & BAM_FREVERSE) != 0);
+	// Counters by 4-bit base code, complemented for reverse reads
+	ReadCounts::TCountType* baseCount[16];
+	for(uint32_t k = 0; k < 16; ++k) baseCount[k] = NULL;
+	baseCount[1] = reverse ? &rc.tCount[read12][0] : &rc.aCount[read12][0];
+	baseCount[2] = reverse ? &rc.gCount[read12][0] : &rc.cCount[read12][0];
+	baseCount[4] = reverse ? &rc.cCount[read12][0] : &rc.gCount[read12][0];
+	baseCount[8] = reverse ? &rc.aCount[read12][0] : &rc.tCount[read12][0];
+	baseCount[15] = &rc.nCount[read12][0];
+	uint64_t* bqCount = &rc.bqCount[read12][0];
+	ReadCounts::TCountType* bqN = &rc.bqN[read12][0];
+	for (int32_t i = 0; i < rec->core.l_qseq; ++i) {
+	  uint32_t code = bam_seqi(seqptr, i);
+	  sequence[i] = "=ACMGRSVTWYHKDBN"[code];
+	  int32_t relpos = reverse ? (rec->core.l_qseq - i - 1) : i;
+	  if (relpos > rc.maxReadLength) relpos = rc.maxReadLength;
+	  if (hasQual) {
+	    bqCount[relpos] += (uint64_t) qualptr[i];
+	    ++bqN[relpos];
 	  }
-	} else {
-	  if (relpos < itRg->second.rc.maxReadLength) {
-	    if (hasQual) {
-	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos] += (uint64_t) quality[i];
-	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    }
-	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.aCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.cCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'G') || (sequence[i] == 'g')) ++itRg->second.rc.gCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	    else if ((sequence[i] == 'T') || (sequence[i] == 't')) ++itRg->second.rc.tCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][relpos];
-	  } else {
-	    if (hasQual) {
-	      itRg->second.rc.bqCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength] += (uint64_t) quality[i];
-	      ++itRg->second.rc.bqN[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    }
-	    if ((sequence[i] == 'N') || (sequence[i] == 'n')) ++itRg->second.rc.nCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'A') || (sequence[i] == 'a')) ++itRg->second.rc.aCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'C') || (sequence[i] == 'c')) ++itRg->second.rc.cCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'G') || (sequence[i] == 'g')) ++itRg->second.rc.gCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	    else if ((sequence[i] == 'T') || (sequence[i] == 't')) ++itRg->second.rc.tCount[(uint32_t) ((rec->core.flag & BAM_FREAD2) != 0)][itRg->second.rc.maxReadLength];
-	  }
+	  if (baseCount[code]) ++baseCount[code][relpos];
 	}
       }
 
@@ -495,17 +497,7 @@ namespace bamstats
 	if (rec->core.flag & BAM_FREVERSE) fragstart = (int32_t) lastAlignedPosition(rec) - gcwin;
 	int32_t fragend = fragstart + gcwin;
 	if ((hdr->target_len[refIndex] >= c.minChrLen) && (fragstart >= 0) && (fragend <= (int32_t) hdr->target_len[refIndex])) {
-	  int32_t ncount = 0;
-	  for(int32_t i = fragstart; i < fragend; ++i) {
-	    if (nrun[i]) ++ncount;
-	  }
-	  if (!ncount) {
-	    int32_t gccont = 0;
-	    for(int32_t i = fragstart; i < fragend; ++i) {
-	      if (gcref[i]) ++gccont;
-	    }
-	    ++itRg->second.rc.gcContent[gccont];
-	  }
+	  if (!_countBits(nrunWords, fragstart, fragend)) ++itRg->second.rc.gcContent[_countBits(gcrefWords, fragstart, fragend)];
 	}
       }
       
@@ -527,33 +519,40 @@ namespace bamstats
       bool softClippedOnce = false;
       bool hardClippedOnce = false;
       uint32_t hardClipLength = 0;
-      uint64_t prevMatch = itRg->second.bc.matchCount;
-      uint64_t prevMismatch = itRg->second.bc.mismatchCount;
-      uint64_t prevGap = itRg->second.bc.delCount + itRg->second.bc.insCount;
+      uint64_t readMatch = 0;
+      uint64_t readMismatch = 0;
+      uint64_t readGap = 0;
+      BaseCounts::TMaxCoverage* covptr = NULL;
+      if (!itRg->second.bc.cov.empty()) covptr = &itRg->second.bc.cov[0] + rec->core.pos;
       for (std::size_t i = 0; i < rec->core.n_cigar; ++i) {
 	if ((bam_cigar_op(cigar[i]) == BAM_CMATCH) || (bam_cigar_op(cigar[i]) == BAM_CEQUAL) || (bam_cigar_op(cigar[i]) == BAM_CDIFF)) {
 	  // match or mismatch
-	  for(std::size_t k = 0; k<bam_cigar_oplen(cigar[i]);++k) {
-	    if (rec->core.l_qseq) {
-	      if (sequence[sp] == refslice[rp]) ++itRg->second.bc.matchCount;
-	      else ++itRg->second.bc.mismatchCount;
-	    } else {
-	      if (bam_cigar_op(cigar[i]) == BAM_CEQUAL) ++itRg->second.bc.matchCount;
-	      else if (bam_cigar_op(cigar[i]) == BAM_CDIFF) ++itRg->second.bc.mismatchCount;
+	  uint32_t oplen = bam_cigar_oplen(cigar[i]);
+	  if (rec->core.l_qseq) {
+	    for(uint32_t k = 0; k < oplen; ++k) {
+	      if (sequence[sp + k] == refslice[rp + k]) ++readMatch;
+	      else ++readMismatch;
 	    }
-	    // Count bp-level coverage
-	    if (itRg->second.bc.cov[rec->core.pos + rp] < itRg->second.bc.maxCoverage) ++itRg->second.bc.cov[rec->core.pos + rp];
-	    ++sp;
-	    ++rp;
+	  } else {
+	    if (bam_cigar_op(cigar[i]) == BAM_CEQUAL) readMatch += oplen;
+	    else if (bam_cigar_op(cigar[i]) == BAM_CDIFF) readMismatch += oplen;
 	  }
+	  // Count bp-level coverage
+	  for(uint32_t k = 0; k < oplen; ++k) {
+	    if (covptr[rp + k] < itRg->second.bc.maxCoverage) ++covptr[rp + k];
+	  }
+	  sp += oplen;
+	  rp += oplen;
 	} else if (bam_cigar_op(cigar[i]) == BAM_CDEL) {
 	  ++itRg->second.bc.delCount;
+	  ++readGap;
 	  if (rec->core.l_qseq) ++itRg->second.bc.delHomACGTN[homopolymerContext(sequence, sp, 3)];
 	  if (bam_cigar_oplen(cigar[i]) < itRg->second.bc.maxIndelSize) ++itRg->second.bc.delSize[bam_cigar_oplen(cigar[i])];
 	  else ++itRg->second.bc.delSize[itRg->second.bc.maxIndelSize];
 	  rp += bam_cigar_oplen(cigar[i]);
 	} else if (bam_cigar_op(cigar[i]) == BAM_CINS) {
 	  ++itRg->second.bc.insCount;
+	  ++readGap;
 	  if (rec->core.l_qseq) ++itRg->second.bc.insHomACGTN[homopolymerContext(sequence, sp, 3)];
 	  if (bam_cigar_oplen(cigar[i]) < itRg->second.bc.maxIndelSize) ++itRg->second.bc.insSize[bam_cigar_oplen(cigar[i])];
 	  else ++itRg->second.bc.insSize[itRg->second.bc.maxIndelSize];
@@ -583,6 +582,9 @@ namespace bamstats
 	}
       }
 
+      itRg->second.bc.matchCount += readMatch;
+      itRg->second.bc.mismatchCount += readMismatch;
+
       // Per-read statistics, primary alignments only
       if (primary) {
 	// Read length
@@ -595,9 +597,6 @@ namespace bamstats
 	++itRg->second.rc.readLength[readLength];
 
 	// Gap-compressed identity
-	uint64_t readMatch = itRg->second.bc.matchCount - prevMatch;
-	uint64_t readMismatch = itRg->second.bc.mismatchCount - prevMismatch;
-	uint64_t readGap = itRg->second.bc.delCount + itRg->second.bc.insCount - prevGap;
 	if (readMatch + readMismatch > 0) ++itRg->second.rc.readIdentity[(uint32_t) ((10000 * readMatch) / (readMatch + readMismatch + readGap))];
 
 	// Mean read quality from the mean error probability

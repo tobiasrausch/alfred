@@ -35,7 +35,6 @@ struct ConfigQC {
   bool isMitagged;
   bool secondary;
   bool supplementary;
-  bool meanCoverage;
   float nXChrLen;
   uint32_t minChrLen;
   int32_t threads;
@@ -68,7 +67,6 @@ int qc(int argc, char **argv) {
     ("outfile,o", boost::program_options::value<boost::filesystem::path>(&c.outfile), "gzipped tsv output file")
     ("multiqc,q", boost::program_options::value<boost::filesystem::path>(&c.multiqcout), "MultiQC output table")
     ("threads,t", boost::program_options::value<int32_t>(&c.threads)->default_value(1), "number of threads")
-    ("meancov,m", "report mean coverage as float instead of median integer coverage")
     ("secondary,s", "evaluate secondary alignments")
     ("supplementary,u", "evaluate supplementary alignments") 
     ;
@@ -122,10 +120,6 @@ int qc(int argc, char **argv) {
   if (vm.count("secondary")) c.secondary = true;
   else c.secondary = false;
 
-  // Mean coverage
-  if (vm.count("meancov")) c.meanCoverage = true;
-  else c.meanCoverage = false;
-  
   // Supplementary alignments
   if (vm.count("supplementary")) c.supplementary = true;
   else c.supplementary = false;

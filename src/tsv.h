@@ -357,8 +357,7 @@ namespace bamstats
 
     // Coverage
     uint64_t nonN = rf.referencebp - rf.ncount;
-    if (c.meanCoverage) sr.add("MedianCoverage", _meanOfHistogram(rg.bc.bpWithCoverage));
-    else sr.add("MedianCoverage", _sumInt(medianFromHistogram(rg.bc.bpWithCoverage)));
+    sr.add("MedianCoverage", _sumInt(medianFromHistogram(rg.bc.bpWithCoverage)));
     if (mappedCount > 0) sr.add("SDCoverage", _sumDbl(1000.0 * sdFromHistogram(rg.bc.bpWithCoverage) / std::sqrt((double) mappedCount)));
     else sr.add("SDCoverage", SummaryValue());
     sr.add("CoveredBp", _sumInt(rg.bc.nd));
@@ -456,7 +455,7 @@ namespace bamstats
       {"DuplicateFraction", "Duplicates", "Fraction of duplicate-marked reads", "{:,.4f}"},
       {"ErrorRate", "Error rate", "Mismatches, insertions and deletions per aligned base", "{:,.4f}"},
       {"MedianInsertSize", "Insert size", "Median insert size", "{:,.0f}"},
-      {"MedianCoverage", "Median cov", "Median coverage (mean coverage if -m is used)", "{:,.1f}"},
+      {"MedianCoverage", "Median cov", "Median coverage", "{:,.0f}"},
       {"MeanCoverage", "Mean cov", "Mean coverage", "{:,.2f}"},
       {"FractionCov10x", ">=10x", "Fraction of the reference with at least 10x coverage", "{:,.4f}"},
       {"FractionCov30x", ">=30x", "Fraction of the reference with at least 30x coverage", "{:,.4f}"},
