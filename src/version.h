@@ -4,7 +4,7 @@
 namespace bamstats
 {
 
-  std::string alfredVersionNumber = "0.6.2";
+  std::string alfredVersionNumber = "0.7.1";
 
   inline 
     void printTitle(std::string const& title) 
