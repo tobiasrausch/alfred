@@ -1,10 +1,17 @@
+# To build against HTSlib system libraries
+#
+#   make HTSLIBINCDIR=/usr/include HTSLIBLIBDIR=/usr/lib all
+#
+PWD = $(shell pwd)
+HTSLIBINCDIR ?= ${PWD}/src/htslib/
+HTSLIBLIBDIR ?= ${PWD}/src/htslib/
+JLIB ?= ${PWD}/src/jlib/
+BOOSTINCDIR ?=
+BOOSTLIBDIR ?=
+
+# Debug or static build
 DEBUG ?= 0
 STATIC ?= 0
-
-# Submodules
-PWD = $(shell pwd)
-EBROOTHTSLIB ?= ${PWD}/src/htslib/
-JLIB ?= ${PWD}/src/jlib/
 
 # Install dir
 prefix = ${PWD}
@@ -12,16 +19,26 @@ exec_prefix = $(prefix)
 bindir ?= $(exec_prefix)/bin
 
 # Flags
-CXX=g++
-CXXFLAGS += -std=c++17 -isystem ${JLIB} -isystem ${EBROOTHTSLIB} -pedantic -W -Wall
-LDFLAGS += -L${EBROOTHTSLIB} -lboost_iostreams -lboost_filesystem -lboost_program_options -lboost_date_time -pthread
+CXX ?= g++
+CXXFLAGS += -std=c++17 -isystem ${JLIB} -isystem ${HTSLIBINCDIR} -pedantic -W -Wall -Wno-unknown-pragmas -D__STDC_LIMIT_MACROS -fno-strict-aliasing -fpermissive -pthread
+LDFLAGS += -L${HTSLIBLIBDIR} -lboost_iostreams -lboost_filesystem -lboost_program_options -lboost_date_time -pthread
+
+# Boost location
+ifneq (${BOOSTINCDIR},)
+	CXXFLAGS += -isystem ${BOOSTINCDIR}
+endif
+ifneq (${BOOSTLIBDIR},)
+	LDFLAGS += -L${BOOSTLIBDIR} -Wl,-rpath,${BOOSTLIBDIR}
+endif
 
 # Additional flags for release/debug
 ifeq (${STATIC}, 1)
 	LDFLAGS += -static -static-libgcc -lhts -lz -llzma -lbz2 -ldeflate
 else
-	LDFLAGS += -lhts -lz -llzma -lbz2 -Wl,-rpath,${EBROOTHTSLIB}
+	LDFLAGS += -lhts -lz -llzma -lbz2 -ldeflate -Wl,-rpath,${HTSLIBLIBDIR}
 endif
+
+# Flags for debugging, profiling and releases
 ifeq (${DEBUG}, 1)
 	CXXFLAGS += -g -O0 -fno-inline -DDEBUG
 else ifeq (${DEBUG}, 2)
@@ -30,7 +47,7 @@ else ifeq (${DEBUG}, 2)
 else
 	CXXFLAGS += -O3 -fno-tree-vectorize -DNDEBUG
 endif
-ifeq (${EBROOTHTSLIB}, ${PWD}/src/htslib/)
+ifeq (${HTSLIBINCDIR}, ${PWD}/src/htslib/)
 	SUBMODULES += .htslib
 endif
 ifdef COVTYPE
@@ -48,7 +65,7 @@ TARGETS = ${SUBMODULES} ${BUILT_PROGRAMS}
 all:   	$(TARGETS)
 
 .htslib: $(HTSLIBSOURCES)
-	if [ -r src/htslib/Makefile ]; then cd src/htslib && autoreconf -i && ./configure --disable-s3 --disable-gcs --disable-libcurl --disable-plugins && $(MAKE) lib-static && cd ../../ && touch .htslib; fi
+	if [ -r src/htslib/Makefile ]; then cd src/htslib && autoreconf -i && ./configure --disable-s3 --disable-gcs --disable-libcurl --disable-plugins --with-libdeflate && $(MAKE) lib-static && cd ../../ && touch .htslib; fi
 
 src/alfred: ${SUBMODULES} ${SOURCES}
 	$(CXX) $(CXXFLAGS) $@.cpp src/edlib.cpp -o $@ $(LDFLAGS)
